@@ -22,6 +22,7 @@ export const cfg = {
 
   fuso: 'America/Sao_Paulo',
   dias: (env.DIAS_UTEIS || '1,2,3,4,5').split(',').map(Number),
+  diasResposta: (env.DIAS_RESPOSTA || env.DIAS_UTEIS || '1,2,3,4,5').split(',').map(Number),
   disparoInicio: num(env.DISPARO_INICIO, 8),
   disparoFim: num(env.DISPARO_FIM, 18),
   respostaInicio: num(env.RESPOSTA_INICIO, 8),

@@ -17,13 +17,13 @@ export function agora() {
   };
 }
 
-const dentro = (ini, fim) => {
+const dentro = (dias, ini, fim) => {
   const a = agora();
-  return cfg.dias.includes(a.dia) && a.hora >= ini && a.hora < fim;
+  return dias.includes(a.dia) && a.hora >= ini && a.hora < fim;
 };
 
-export const podeDisparar = () => dentro(cfg.disparoInicio, cfg.disparoFim);
-export const podeResponder = () => dentro(cfg.respostaInicio, cfg.respostaFim);
+export const podeDisparar = () => dentro(cfg.dias, cfg.disparoInicio, cfg.disparoFim);
+export const podeResponder = () => dentro(cfg.diasResposta, cfg.respostaInicio, cfg.respostaFim);
 
 export function saudacao() {
   const h = agora().hora;
