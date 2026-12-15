@@ -81,18 +81,50 @@ app.get('/devolver/:tel', protegido, (req, res) => {
 app.get('/pausar', protegido, (req, res) => { pausar(true); res.redirect(`/?token=${encodeURIComponent(req.query.token)}`); });
 app.get('/retomar', protegido, (req, res) => { pausar(false); res.redirect(`/?token=${encodeURIComponent(req.query.token)}`); });
 
+const PAGINA = (corpo) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="font-family:system-ui;text-align:center;padding:24px;max-width:520px;margin:0 auto">${corpo}`;
+
 app.get('/qr', protegido, async (req, res) => {
+  const t = encodeURIComponent(req.query.token);
   try {
-    if ((await estadoConexao(true)) === 'open') return res.redirect(`/?token=${encodeURIComponent(req.query.token)}`);
+    if ((await estadoConexao(true)) === 'open') return res.redirect(`/?token=${t}`);
     const r = await evo.pedirQr();
     const img = r?.base64 ? `<img src="${r.base64}" style="width:300px">` : `<p>QR ainda não gerado, aguarde...</p>`;
-    res.send(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="20">
-<body style="font-family:system-ui;text-align:center;padding:24px"><h2>Conectar WhatsApp</h2>
-<p>No celular do número de prospecção: WhatsApp → Aparelhos conectados → Conectar um aparelho</p>${img}
-${r?.pairingCode ? `<p>Código: <b>${esc(r.pairingCode)}</b></p>` : ''}<p><small>A página atualiza sozinha.</small></p>`);
+    res.send(PAGINA(`<meta http-equiv="refresh" content="30"><h2>Conectar WhatsApp</h2>
+<p>No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → leia o QR.</p>${img}
+<p><small>A página atualiza sozinha a cada 30s.</small></p><hr>
+<h3>QR não funciona? Conecte com código</h3>
+<form action="/codigo"><input type="hidden" name="token" value="${esc(req.query.token)}">
+<input name="numero" placeholder="5527996082411" style="padding:10px;font-size:16px;width:200px">
+<button style="padding:10px 16px;font-size:16px">Gerar código</button></form>
+<p><a href="/reconectar?token=${t}">Recomeçar a conexão do zero</a></p>`));
   } catch (e) {
     res.status(500).send('Erro ao pedir QR: ' + esc(e.message));
   }
+});
+
+app.get('/codigo', protegido, async (req, res) => {
+  const t = encodeURIComponent(req.query.token);
+  const numero = db.normalizarTelefone(req.query.numero);
+  try {
+    await evo.reiniciarConexao();
+    await new Promise((ok) => setTimeout(ok, 3000));
+    const r = await evo.pedirQr(numero);
+    const codigo = r?.pairingCode;
+    res.send(PAGINA(codigo
+      ? `<h2>Seu código</h2><p style="font-size:44px;letter-spacing:6px;font-weight:bold">${esc(codigo)}</p>
+<p>No celular do número <b>${esc(numero)}</b>:<br>WhatsApp → Aparelhos conectados → Conectar um aparelho →<br><b>Conectar com número de telefone</b> → digite o código.</p>
+<p>O código vale por pouco tempo. Se expirar, <a href="/codigo?token=${t}&numero=${esc(numero)}">gere outro</a>.</p>
+<p><a href="/?token=${t}">Ir para o painel</a></p>`
+      : `<p>A Evolution não devolveu código. Resposta: <code>${esc(JSON.stringify(r).slice(0, 300))}</code></p><p><a href="/qr?token=${t}">voltar</a></p>`));
+  } catch (e) {
+    res.status(500).send(PAGINA('Erro ao gerar código: ' + esc(e.message)));
+  }
+});
+
+app.get('/reconectar', protegido, async (req, res) => {
+  await evo.reiniciarConexao();
+  setTimeout(() => res.redirect(`/qr?token=${encodeURIComponent(req.query.token)}`), 4000);
 });
 
 // ---------- importar leads ----------

@@ -34,7 +34,15 @@ export async function estadoConexao() {
   return r?.instance?.state || r?.state || 'desconhecido';
 }
 
-export const pedirQr = () => chamar('GET', `/instance/connect/${inst()}`);
+// Com número: devolve também um pairingCode (conectar com código no celular)
+export const pedirQr = (numero) =>
+  chamar('GET', `/instance/connect/${inst()}${numero ? `?number=${encodeURIComponent(numero)}` : ''}`);
+
+// Derruba a tentativa atual para começar uma conexão do zero
+export async function reiniciarConexao() {
+  await chamar('DELETE', `/instance/logout/${inst()}`).catch(() => {});
+  await chamar('POST', `/instance/restart/${inst()}`).catch(() => {});
+}
 
 // Retorna [{ exists, jid, number }]
 export const verificarNumeros = (numeros) => chamar('POST', `/chat/whatsappNumbers/${inst()}`, { numbers: numeros });
