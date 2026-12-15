@@ -81,7 +81,7 @@ export async function gerarResposta(lead, hist) {
   }
   const r = await cliente.messages.create({
     model: cfg.modelo,
-    max_tokens: 700,
+    max_tokens: 2000,
     system: [
       { type: 'text', text: PROTOCOLO(), cache_control: { type: 'ephemeral' } },
       { type: 'text', text: contextoLead(lead) },
@@ -89,8 +89,14 @@ export async function gerarResposta(lead, hist) {
     messages: montarMensagens(hist),
   });
   const u = r.usage || {};
-  console.log(`[ia] tokens entrada=${u.input_tokens} cache_lido=${u.cache_read_input_tokens || 0} saída=${u.output_tokens}`);
-  return r.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  console.log(`[ia] tokens entrada=${u.input_tokens} cache_criado=${u.cache_creation_input_tokens || 0} cache_lido=${u.cache_read_input_tokens || 0} saída=${u.output_tokens} fim=${r.stop_reason} blocos=${r.content.map((b) => b.type).join(',')}`);
+  let texto = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  // Se cortou no limite, nunca manda frase pela metade: corta na última frase completa
+  if (r.stop_reason === 'max_tokens') {
+    const fim = Math.max(texto.lastIndexOf('.'), texto.lastIndexOf('!'), texto.lastIndexOf('?'));
+    texto = fim > 0 ? texto.slice(0, fim + 1) : '';
+  }
+  return texto;
 }
 
 // Separa o texto das etiquetas
