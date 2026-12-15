@@ -6,6 +6,7 @@ import * as db from './db.js';
 import * as evo from './evolution.js';
 import { ciclo, estadoConexao, pausado, pausar, receberWebhook } from './agente.js';
 import { agora, podeDisparar, podeResponder } from './horario.js';
+import { importarDeUrl } from './importar-maps.js';
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
@@ -46,6 +47,7 @@ td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left}a.b{display:i
  <b>Hoje:</b> ${db.contatadosNoDia(agora().data)} de ${cfg.limiteDia} conversas novas · próxima em ~${falta} min<br><br>
  ${pausado() ? `<a class="b" href="/retomar?token=${t}">Retomar</a>` : `<a class="b" href="/pausar?token=${t}">Pausar tudo</a>`}
  <a class="b" href="/importar?token=${t}">Importar leads</a>
+ <a class="b" href="/exportar?token=${t}">Baixar planilha</a>
 </div>
 <div class="card"><b>Leads por status</b><br>${Object.entries(resumo).map(([k, v]) => `<span class="pill">${esc(k)}: ${v}</span>`).join('') || 'nenhum lead ainda'}</div>
 <div class="card"><b>Últimas conversas</b><table><tr><th>Lead</th><th>Status</th><th>Última msg</th><th></th></tr>
@@ -158,6 +160,17 @@ app.get('/importar', protegido, (req, res) => {
 <textarea name="csv" rows="14" style="width:100%;font-family:monospace">telefone;nome;empresa;cidade;obs
 </textarea><br><br><button style="padding:10px 18px">Importar</button></form>`);
 });
+app.get('/exportar', protegido, (req, res) => {
+  const linhas = db.todosLeads();
+  const cel = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const cab = 'ordem;telefone;whatsapp;nome;empresa;cidade;status;contatado_em;endereco';
+  const corpo = linhas.map((l) => [l.ordem, l.telefone, l.wa, l.nome, l.empresa, l.cidade, l.status,
+    l.contatado_em ? new Date(l.contatado_em).toLocaleString('pt-BR', { timeZone: cfg.fuso }) : '', l.obs].map(cel).join(';'));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="leads-sofia.csv"');
+  res.send('﻿' + [cab, ...corpo].join('\r\n'));
+});
+
 app.post('/importar', protegido, express.urlencoded({ extended: false, limit: '5mb' }), (req, res) => {
   // Excel cola com TAB: converte para ;
   const r = importarCsv(String(req.body.csv || '').replace(/\t/g, ';'));
@@ -169,6 +182,22 @@ async function iniciar() {
   console.log(`[sdr] modelo=${cfg.mockIA ? 'MOCK' : cfg.modelo} instância=${cfg.instancia}`);
   const r = importarCsv();
   if (r.novos) console.log(`[sdr] ${r.novos} leads novos importados do leads.csv`);
+  // Lista do Maps por URL (uma vez por URL)
+  if (process.env.LEADS_URL && db.getEstado('leads_url') !== process.env.LEADS_URL) {
+    try {
+      const ri = await importarDeUrl(process.env.LEADS_URL);
+      db.setEstado('leads_url', process.env.LEADS_URL);
+      console.log(`[sdr] lista do Maps: ${JSON.stringify(ri)}`);
+    } catch (e) { console.error('[sdr] falha ao importar LEADS_URL:', e.message); }
+  }
+  // Listas que vêm junto com o código (pasta leads/ do repositório). Repetidos são ignorados.
+  const pastaLeads = process.env.PASTA_LEADS || '/app/leads';
+  if (fs.existsSync(pastaLeads)) {
+    for (const f of fs.readdirSync(pastaLeads).filter((x) => x.endsWith('.csv')).sort()) {
+      const ri = importarCsv(fs.readFileSync(path.join(pastaLeads, f), 'utf8'));
+      console.log(`[sdr] ${f}: ${ri.novos} novos de ${ri.total} linhas`);
+    }
+  }
 
   for (let i = 1; ; i++) {
     try { await evo.garantirInstancia(); break; }

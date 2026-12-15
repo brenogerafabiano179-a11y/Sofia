@@ -107,6 +107,8 @@ export function resumo() {
   return porStatus;
 }
 
+export const todosLeads = () => db.prepare('SELECT * FROM leads ORDER BY ordem').all();
+
 export function listarConversas(limite = 50) {
   return db.prepare(`SELECT telefone, nome, empresa, status, ultima_msg_em, ultimo_papel FROM leads
     WHERE ultima_msg_em IS NOT NULL ORDER BY ultima_msg_em DESC LIMIT ?`).all(limite);
