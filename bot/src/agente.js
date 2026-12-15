@@ -172,7 +172,7 @@ export async function ciclo() {
     }
 
     const proximo = Number(db.getEstado('proximo_disparo', '0'));
-    if (podeDisparar() && Date.now() >= proximo && db.contatadosNoDia(agora().data) < cfg.limiteDia) {
+    if (cfg.disparosAtivos && podeDisparar() && Date.now() >= proximo && db.contatadosNoDia(agora().data) < cfg.limiteDia) {
       const enviou = await dispararProximo();
       if (enviou) {
         const minutos = cfg.intervaloMin + Math.random() * cfg.jitterMin;

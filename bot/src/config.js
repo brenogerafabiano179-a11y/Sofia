@@ -31,6 +31,8 @@ export const cfg = {
   intervaloMin: num(env.INTERVALO_MIN, 6),
   jitterMin: num(env.JITTER_MIN, 3),
   limiteDia: num(env.LIMITE_DIA, 55),
+  // DISPAROS=0 desliga as aberturas de conversa (ela continua respondendo quem chamar)
+  disparosAtivos: env.DISPAROS !== '0',
   debounceSeg: num(env.DEBOUNCE_SEG, 20),
   tickSeg: num(env.TICK_SEG, 3),
 
