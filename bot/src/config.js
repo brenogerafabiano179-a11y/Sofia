@@ -25,6 +25,7 @@ export const cfg = {
   diasResposta: (env.DIAS_RESPOSTA || env.DIAS_UTEIS || '1,2,3,4,5').split(',').map(Number),
   disparoInicio: num(env.DISPARO_INICIO, 8),
   disparoFim: num(env.DISPARO_FIM, 18),
+  disparoFimSabado: num(env.DISPARO_FIM_SABADO, 13),
   respostaInicio: num(env.RESPOSTA_INICIO, 8),
   respostaFim: num(env.RESPOSTA_FIM, 18),
   intervaloMin: num(env.INTERVALO_MIN, 6),

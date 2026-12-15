@@ -22,7 +22,9 @@ const dentro = (dias, ini, fim) => {
   return dias.includes(a.dia) && a.hora >= ini && a.hora < fim;
 };
 
-export const podeDisparar = () => dentro(cfg.dias, cfg.disparoInicio, cfg.disparoFim);
+// Sábado tem horário próprio (padrão 8h às 13h)
+export const podeDisparar = () =>
+  dentro(cfg.dias, cfg.disparoInicio, agora().dia === 6 ? cfg.disparoFimSabado : cfg.disparoFim);
 export const podeResponder = () => dentro(cfg.diasResposta, cfg.respostaInicio, cfg.respostaFim);
 
 export function saudacao() {
