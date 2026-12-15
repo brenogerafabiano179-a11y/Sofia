@@ -5,7 +5,7 @@ import { gerarResposta, interpretar } from './ia.js';
 import { agora, podeDisparar, podeResponder, saudacao } from './horario.js';
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
-const tempoDigitando = (t) => Math.min(12000, 1500 + t.length * 45);
+const tempoDigitando = (t) => Math.min(6000, 1200 + t.length * 30);
 const numeroDoLead = (lead) => lead.wa || lead.telefone;
 
 export const pausado = () => db.getEstado('pausado', '0') === '1';
@@ -200,6 +200,7 @@ function processarMensagem(m) {
     console.log(`[novo] ${m.pushName || numero} chamou o número`);
   }
   db.addMensagem(lead.telefone, 'lead', texto || `[a pessoa mandou ${tipoMidia(m.message)}]`);
+  console.log(`[chegou] ${lead.nome || numero}: ${(texto || tipoMidia(m.message)).slice(0, 80)}`);
   if (['novo', 'aguardando', 'perdido'].includes(lead.status)) db.atualizar(lead.telefone, { status: 'conversando' });
   evo.marcarComoLida(key.remoteJid, key.id);
 }

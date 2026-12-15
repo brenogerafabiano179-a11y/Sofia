@@ -30,8 +30,8 @@ export const cfg = {
   intervaloMin: num(env.INTERVALO_MIN, 6),
   jitterMin: num(env.JITTER_MIN, 3),
   limiteDia: num(env.LIMITE_DIA, 55),
-  debounceSeg: num(env.DEBOUNCE_SEG, 25),
-  tickSeg: num(env.TICK_SEG, 20),
+  debounceSeg: num(env.DEBOUNCE_SEG, 20),
+  tickSeg: num(env.TICK_SEG, 3),
 
   msgAbertura: env.MSG_ABERTURA || '{saudacao}! Falo com {nome}?',
   msgAberturaSemNome: env.MSG_ABERTURA_SEM_NOME || '{saudacao}! Falo com o responsável pela {empresa}?',

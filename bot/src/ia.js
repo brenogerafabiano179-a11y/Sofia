@@ -79,15 +79,25 @@ export async function gerarResposta(lead, hist) {
     if (/integra/i.test(ultima)) return 'Vou confirmar isso com o time técnico.\n[[DUVIDA]] integra com outro sistema?';
     return `[teste] Entendi: "${ultima.slice(0, 60)}"\n---\nVou te mandar o link pra testar 7 dias grátis.`;
   }
-  const r = await cliente.messages.create({
+  const pedido = {
     model: cfg.modelo,
     max_tokens: 2000,
+    // Conversa de WhatsApp não precisa de raciocínio longo: responde mais rápido e gasta menos
+    thinking: { type: 'disabled' },
     system: [
       { type: 'text', text: PROTOCOLO(), cache_control: { type: 'ephemeral' } },
       { type: 'text', text: contextoLead(lead) },
     ],
     messages: montarMensagens(hist),
-  });
+  };
+  let r;
+  try {
+    r = await cliente.messages.create(pedido);
+  } catch (e) {
+    if (e?.status !== 400 || !/thinking/i.test(e.message)) throw e;
+    delete pedido.thinking; // modelo não aceita desligar: segue sem o parâmetro
+    r = await cliente.messages.create(pedido);
+  }
   const u = r.usage || {};
   console.log(`[ia] tokens entrada=${u.input_tokens} cache_criado=${u.cache_creation_input_tokens || 0} cache_lido=${u.cache_read_input_tokens || 0} saída=${u.output_tokens} fim=${r.stop_reason} blocos=${r.content.map((b) => b.type).join(',')}`);
   let texto = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
