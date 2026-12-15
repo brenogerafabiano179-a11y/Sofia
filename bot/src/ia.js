@@ -43,6 +43,8 @@ ETIQUETAS (no FINAL da resposta, sozinhas na última linha, só quando se aplica
 [[PERDIDO]] motivo curto -> deixou claro que não tem interesse, mesmo depois de você entender o motivo
 [[OPTOUT]]               -> pediu para não ser mais contatada
 [[DUVIDA]] a pergunta    -> perguntou algo que o material não responde (você continua a conversa normalmente)
+[[NOME]] Dra. Fulana     -> você descobriu o nome do(a) dentista responsável nesta mensagem do lead (use Dr./Dra. + nome)
+Pode usar mais de uma etiqueta, cada uma na sua linha.
 Se nenhuma se aplica, não escreva etiqueta nenhuma.
 
 =========== MATERIAL (produto, regras de venda, objeções) ===========
@@ -51,8 +53,8 @@ ${carregarConhecimento()}`;
 function contextoLead(lead) {
   const a = agora();
   return `DADOS DESTE LEAD
-Nome: ${lead.nome || '(não informado)'}
-Empresa: ${lead.empresa || '(não informada)'}
+Nome (dentista ou clínica, como veio da lista): ${lead.nome || '(não informado)'}
+Clínica: ${lead.empresa || '(não informada)'}
 Cidade: ${lead.cidade || '(não informada)'}
 Observações: ${lead.obs || '-'}
 Agora: ${a.texto} (${saudacao().toLowerCase()})`;
@@ -112,7 +114,7 @@ export async function gerarResposta(lead, hist) {
 // Separa o texto das etiquetas
 export function interpretar(saida) {
   const etiquetas = {};
-  const texto = saida.replace(/\[\[(HUMANO|FECHADO|PERDIDO|OPTOUT|DUVIDA)\]\]([^\n]*)/g, (_, tag, motivo) => {
+  const texto = saida.replace(/\[\[(HUMANO|FECHADO|PERDIDO|OPTOUT|DUVIDA|NOME)\]\]([^\n]*)/g, (_, tag, motivo) => {
     etiquetas[tag] = motivo.trim() || true;
     return '';
   }).trim();

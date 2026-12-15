@@ -34,12 +34,29 @@ async function avisarBreno(texto) {
   catch (e) { console.error('[aviso]', e.message); }
 }
 
+const PARECE_EMPRESA = /cl[ií]nica|odonto|consult[oó]rio|sorriso|dental|dente|centro|instituto|ltda|me\b|eireli|oral|implant|ortodont/i;
+
+// "Dra. Ana" -> "a Dra. Ana", "Dr. João" -> "o Dr. João", "Ana" -> "Ana"
+function comArtigo(nome) {
+  if (/^(dra\.?|doutora)\s/i.test(nome)) return 'a ' + nome;
+  if (/^(dr\.?|doutor)\s/i.test(nome)) return 'o ' + nome;
+  return nome;
+}
+
+// A coluna "nome" às vezes vem com o nome da clínica: aí trata como empresa
+export function nomeDaPessoa(lead) {
+  const n = (lead.nome || '').trim();
+  return n && !PARECE_EMPRESA.test(n) ? n : '';
+}
+
 function montarAbertura(lead) {
-  const modelo = lead.nome ? cfg.msgAbertura : cfg.msgAberturaSemNome;
+  const pessoa = nomeDaPessoa(lead);
+  const empresa = lead.empresa || (lead.nome && !pessoa ? lead.nome : '') || 'clínica';
+  const modelo = pessoa ? cfg.msgAbertura : cfg.msgAberturaSemNome;
   return modelo
     .replaceAll('{saudacao}', saudacao())
-    .replaceAll('{nome}', lead.nome || '')
-    .replaceAll('{empresa}', lead.empresa || 'clínica')
+    .replaceAll('{nome}', comArtigo(pessoa))
+    .replaceAll('{empresa}', empresa)
     .replace(/\s+/g, ' ').trim();
 }
 
@@ -91,6 +108,13 @@ async function responder(lead) {
   if (!partes.length) db.atualizar(lead.telefone, { ultimo_papel: 'bot' });
 
   const quem = `${lead.nome || ''} ${lead.empresa ? '(' + lead.empresa + ')' : ''} wa.me/${numeroDoLead(lead)}`.trim();
+  if (typeof etiquetas.NOME === 'string' && etiquetas.NOME.length < 60) {
+    // Descobriu o nome do dentista: guarda (e a clínica vai para "empresa" se ainda não estiver lá)
+    const campos = { nome: etiquetas.NOME };
+    if (!lead.empresa && lead.nome && !nomeDaPessoa(lead)) campos.empresa = lead.nome;
+    db.atualizar(lead.telefone, campos);
+    console.log(`[nome] ${lead.telefone}: ${etiquetas.NOME}`);
+  }
   if (etiquetas.DUVIDA) {
     // Ela segue vendendo; você só fica sabendo pra completar a pasta conhecimento
     await avisarBreno(`❓ ${cfg.nomeVendedor}: ${quem} perguntou algo que não está no material:\n"${etiquetas.DUVIDA === true ? '-' : etiquetas.DUVIDA}"\nSe quiser, coloque a resposta na pasta conhecimento.`);
