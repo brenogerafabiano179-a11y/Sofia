@@ -39,6 +39,7 @@ const coluna = (tabela, nome, tipo) => {
 coluna('contatos', 'area', 'TEXT');      // sofia | clara | NULL (decide pelo cadastro)
 coluna('mensagens', 'agente', 'TEXT');
 coluna('atividades', 'agente', 'TEXT');
+coluna('leads', 'pesquisado_em', 'INTEGER');
 
 export function normalizarTelefone(t) {
   let d = String(t || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -124,6 +125,8 @@ export function atualizarLead(numero, campos) {
   db.prepare(`UPDATE leads SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE chave = ?`).run(...k.map((x) => campos[x]), chaveTelefone(numero));
 }
 export const proximoLead = () => db.prepare(`SELECT * FROM leads WHERE status = 'novo' ORDER BY ordem LIMIT 1`).get();
+// Só entre os próximos da fila: não gasta pesquisa com quem vai demorar para ser chamado
+export const leadsParaPesquisar = (n) => db.prepare(`SELECT * FROM leads WHERE status = 'novo' ORDER BY ordem LIMIT ?`).all(n).filter((l) => !l.pesquisado_em);
 export const chamadosNoDia = (dia) => db.prepare('SELECT COUNT(*) AS n FROM leads WHERE contatado_dia = ?').get(dia).n;
 export const resumoLeads = () => Object.fromEntries(db.prepare('SELECT status, COUNT(*) AS n FROM leads GROUP BY status').all().map((r) => [r.status, r.n]));
 export const todosLeads = () => db.prepare('SELECT * FROM leads ORDER BY ordem').all();

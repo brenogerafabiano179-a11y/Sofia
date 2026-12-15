@@ -40,6 +40,10 @@ export const cfg = {
   jitterMin: num(env.JITTER_MIN, 3),
   // Prospecção da Sofia: clínicas novas por dia (número recém-conectado começa devagar)
   limiteDia: num(env.LIMITE_DIA, 20),
+  // Pesquisador: quantos leads à frente deixa prontos, quando buscar mais e o teto de gasto (US$ 10 a cada mil buscas)
+  preparar: num(env.PREPARAR, 20),
+  filaMinima: num(env.FILA_MINIMA, 200),
+  limiteBuscasMes: num(env.LIMITE_BUSCAS_MES, 300),
   importarUrl: env.IMPORTAR_URL || '',
   debounceSeg: num(env.DEBOUNCE_SEG, 12),
   tickSeg: num(env.TICK_SEG, 3),

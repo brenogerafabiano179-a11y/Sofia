@@ -7,6 +7,7 @@ import { acompanhando, ciclo, estadoConexao, pausado, prospectando, receberWebho
 import { etapaAtual, proximaTarefa } from './acompanhamento.js';
 import { agora } from './horario.js';
 import { lerCsv } from './prospeccao.js';
+import { buscasNoMes, pesquisando, pesquisar, trabalhando } from './pesquisador.js';
 
 export const app = express();
 app.set('trust proxy', 1);
@@ -62,10 +63,13 @@ ${pausado() ? botao('/pausado/0', 'Ligar respostas', 'p') : botao('/pausado/1', 
 ${prospectando() ? botao('/prospectar/0', 'Desligar prospecção') : botao('/prospectar/1', 'Ligar prospecção')} <a class="b" href="/leads">Leads</a></div>
 <div class="c"><h2>${esc(cfg.agentes.clara.nome)} <small>· Suporte e relacionamento</small></h2>Responde clientes. ${acompanhando() ? '<b class="ok">Acompanhamento ligado</b>' : '<b class="ruim">Acompanhamento desligado</b>'}<br>
 <small>Chama as clínicas durante os 7 dias de teste</small><br><br>
-${acompanhando() ? botao('/acompanhar/0', 'Desligar acompanhamento') : botao('/acompanhar/1', 'Ligar acompanhamento', 'p')}</div></div>
+${acompanhando() ? botao('/acompanhar/0', 'Desligar acompanhamento') : botao('/acompanhar/1', 'Ligar acompanhamento', 'p')}</div>
+<div class="c"><h2>Pesquisador <small>· Leads</small></h2>Prepara a fila da ${esc(cfg.agentes.sofia.nome)}. ${trabalhando() ? '<b class="ok">Pesquisando agora</b>' : pesquisando() ? '<b class="ok">Ligado</b>' : '<b class="ruim">Desligado</b>'}<br>
+<small>Todo dia às 7h · ${buscasNoMes()} de ${cfg.limiteBuscasMes} buscas no mês</small><br><br>
+${pesquisando() ? botao('/pesquisar/0', 'Desligar') : botao('/pesquisar/1', 'Ligar', 'p')} ${trabalhando() ? '' : botao('/pesquisar/agora', 'Pesquisar agora')}</div></div>
 <div class="c tab"><h2>Clínicas em teste</h2>${clinicas.length ? `<table><tr><th>Clínica<th>Termina<th>Falta fazer<th>Mensagens enviadas</tr>${clinicas.map((c) => `<tr><td>${esc(c.nome)}<br><small>${esc(c.responsavel)}</small><td>${data(Date.parse(c.teste_ate))}<td>${esc((proximaTarefa(c) || 'tudo pronto').split(':')[0])}<td>${db.passosDe(c.id).map((p) => esc(p.passo)).join(', ') || `<small>nenhuma${etapaAtual(c) ? ` · próxima: ${etapaAtual(c)}` : ''}</small>`}</tr>`).join('')}</table>` : '<small>Nenhuma clínica em teste agora.</small>'}</div>
 <div class="c tab"><h2>Conversas</h2>${db.listarConversas().map((c) => `<p><a href="/conversa/${esc(c.numero)}">${esc(db.getClinica(c.clinica_id)?.nome || db.getLead(c.numero)?.empresa || c.nome || c.numero)}</a> · ${esc(cfg.agentes[db.agenteDe(c)].nome)} · <span class="${c.status === 'humano' ? 'ruim' : 'm'}">${STATUS[c.status]}</span> <small>· ${data(c.ultima_msg_em)}</small></p>`).join('') || '<small>Nenhuma conversa ainda.</small>'}</div>
-<div class="c"><h2>Atividades</h2>${db.ultimasAtividades().map((a) => `<p><small>${data(a.criado_em)}</small> <b>${esc(cfg.agentes[a.agente]?.nome || '')}</b> ${esc(a.clinica)}: ${esc(a.detalhe)}</p>`).join('') || '<small>Nada ainda.</small>'}</div>`));
+<div class="c"><h2>Atividades</h2>${db.ultimasAtividades().map((a) => `<p><small>${data(a.criado_em)}</small> <b>${esc(a.agente === 'pesquisador' ? 'Pesquisador' : cfg.agentes[a.agente]?.nome || '')}</b> ${esc(a.clinica)}: ${esc(a.detalhe)}</p>`).join('') || '<small>Nada ainda.</small>'}</div>`));
 });
 
 app.get('/conversa/:n', (req, res) => {
@@ -89,6 +93,11 @@ app.post('/area/:n/:a', (req, res) => {
   res.redirect(`/conversa/${encodeURIComponent(req.params.n)}`);
 });
 app.post('/prospectar/:v', (req, res) => { db.setEstado('prospectar', req.params.v === '1' ? '1' : '0'); res.redirect('/'); });
+app.post('/pesquisar/:v', (req, res) => {
+  if (req.params.v === 'agora') pesquisar({ forcar: true }); // roda em segundo plano
+  else db.setEstado('pesquisar', req.params.v === '1' ? '1' : '0');
+  res.redirect('/');
+});
 app.post('/pausado/:v', (req, res) => { db.setEstado('pausado', req.params.v === '1' ? '1' : '0'); res.redirect('/'); });
 app.post('/acompanhar/:v', (req, res) => { db.setEstado('acompanhar', req.params.v === '1' ? '1' : '0'); res.redirect('/'); });
 
@@ -156,6 +165,8 @@ async function importarListaAntiga() {
 
 async function iniciar() {
   await importarListaAntiga();
+  pesquisar();
+  setInterval(() => pesquisar(), 5 * 60000).unref?.();
   console.log(`[veliora] modelo=${cfg.mockIA ? 'simulado' : cfg.modelo} instância=${cfg.instancia} veliora=${cfg.velioraUrl ? 'sim' : 'não'}`);
   const tick = setInterval(ciclo, cfg.tickSeg * 1000);
   tick.unref?.();
