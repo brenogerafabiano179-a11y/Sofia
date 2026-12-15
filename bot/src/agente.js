@@ -3,6 +3,7 @@ import * as db from './db.js';
 import * as evo from './evolution.js';
 import { gerarResposta, interpretar } from './ia.js';
 import { agora, podeDisparar, podeResponder, saudacao } from './horario.js';
+import { notificar, linkReconectar } from './aviso.js';
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const tempoDigitando = (t) => Math.min(6000, 1200 + t.length * 30);
@@ -29,6 +30,7 @@ async function enviar(lead, texto) {
 }
 
 async function avisarBreno(texto) {
+  await notificar('Sofia', texto);
   if (!cfg.numeroAviso) return;
   try { db.registrarEnviado(await evo.enviarTexto(cfg.numeroAviso, texto, 500)); }
   catch (e) { console.error('[aviso]', e.message); }
@@ -132,13 +134,35 @@ async function responder(lead) {
   console.log(`[resposta] ${lead.nome || lead.telefone}: ${partes.join(' / ').slice(0, 160)}`);
 }
 
+// ---------- vigia da conexão ----------
+// Avisa no celular quando o WhatsApp cai (depois de 2 min fora) e repete a cada 30 min; avisa quando volta.
+let foraDesde = null, ultimoAvisoQueda = 0, avisouQueda = false;
+async function vigiarConexao(estado) {
+  const agoraMs = Date.now();
+  if (estado === 'open') {
+    if (avisouQueda) await notificar('✅ Sofia voltou', 'O WhatsApp da Sofia reconectou e ela voltou a trabalhar.');
+    foraDesde = null; avisouQueda = false;
+    return;
+  }
+  foraDesde ??= agoraMs;
+  if (agoraMs - foraDesde >= 2 * 60000 && agoraMs - ultimoAvisoQueda >= 30 * 60000) {
+    ultimoAvisoQueda = agoraMs; avisouQueda = true;
+    const min = Math.round((agoraMs - foraDesde) / 60000);
+    console.log(`[conexao] fora do ar há ${min} min (estado: ${estado}) — avisando`);
+    await notificar('⚠️ Sofia desconectou', `O WhatsApp da Sofia está fora do ar há ${min} min (estado: ${estado}). Toque aqui para reconectar com o código.`,
+      { prioridade: 'high', link: linkReconectar() });
+  }
+}
+
 // ---------- ciclo principal ----------
 let rodando = false;
 export async function ciclo() {
   if (rodando || pausado()) return;
   rodando = true;
   try {
-    if ((await estadoConexao()) !== 'open') return;
+    const estado = await estadoConexao();
+    await vigiarConexao(estado);
+    if (estado !== 'open') return;
 
     if (podeResponder()) {
       for (const lead of db.pendentesDeResposta(Date.now() - cfg.debounceSeg * 1000)) {

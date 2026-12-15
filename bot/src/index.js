@@ -7,6 +7,7 @@ import * as evo from './evolution.js';
 import { ciclo, estadoConexao, pausado, pausar, receberWebhook } from './agente.js';
 import { agora, podeDisparar, podeResponder } from './horario.js';
 import { importarDeUrl } from './importar-maps.js';
+import { notificar } from './aviso.js';
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
@@ -206,6 +207,7 @@ async function iniciar() {
       await new Promise((ok) => setTimeout(ok, 5000));
     }
   }
+  await notificar('🟢 Sofia ligada', 'A Sofia (re)iniciou no servidor. Se o WhatsApp dela cair, você recebe um aviso aqui.');
   setInterval(ciclo, cfg.tickSeg * 1000);
   ciclo();
 }
