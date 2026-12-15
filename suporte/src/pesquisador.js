@@ -42,8 +42,8 @@ async function perguntar(instrucao, dados, maxBuscas) {
 
 // O JSON da resposta + os endereços que a busca realmente devolveu
 export function lerResposta(blocos) {
-  const urls = new Set();
-  for (const b of blocos) if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const x of b.content) if (x.url) urls.add(x.url);
+  const urls = new Map();
+  for (const b of blocos) if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const x of b.content) if (x.url) urls.set(x.url, x.title || '');
   const texto = blocos.filter((b) => b.type === 'text').map((b) => b.text).join('');
   let json = null;
   for (let i = texto.lastIndexOf('}'), a = texto.indexOf('{'); a >= 0 && a < i && !json; a = texto.indexOf('{', a + 1)) {
@@ -58,6 +58,18 @@ export function nomeValido(nome, fonte, urls) {
   const m = /^(Dra?)\.?\s+(\p{Lu}[\p{L}'’-]+(?:\s+(?:d[aeo]s?|e|\p{Lu}[\p{L}'’.-]*)){0,5})$/u.exec(n);
   return m && urls.has(fonte) ? `${m[1]}. ${m[2]}` : '';
 }
+// A página precisa ser dessa clínica: alguma palavra própria do nome dela tem que aparecer no endereço,
+// no título da página ou no nome do(a) dentista. Evita pegar o dentista de outra clínica da mesma cidade.
+const GENERICAS = new Set('odontologia odontologica odontologico odontologicas odontologicos odonto clinica clinicas consultorio dentista dentistas dental instituto centro especialidades especializada estetica saude sorriso sorrisos oral implante implantes ortodontia integrada grupo doutor doutora dra vitoria serra vila velha cariacica'.split(' '));
+const simples = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export function mesmaClinica(empresa, cidade, nome, fonte, urls) {
+  const daCidade = new Set(simples(cidade).match(/[a-z0-9]+/g) || []);
+  const proprias = (simples(empresa).match(/[a-z0-9]+/g) || []).filter((p) => p.length >= 4 && !GENERICAS.has(p) && !daCidade.has(p));
+  const alvo = simples(`${decodeURI_(fonte)} ${urls.get?.(fonte) || ''} ${nome}`);
+  return proprias.some((p) => alvo.includes(p));
+}
+function decodeURI_(u) { try { return decodeURIComponent(u); } catch { return String(u); } }
+
 // Celular brasileiro do estado certo
 export function celularValido(t, uf) {
   const d = db.normalizarTelefone(t);
@@ -80,13 +92,15 @@ async function descobrirNomes(perguntarFn) {
     if (sobra() < 2) break;
     const { json, urls } = await perguntarFn(INSTRUCAO_NOME, { clinica: l.empresa || l.nome, cidade: l.cidade, telefone: l.telefone, endereco: l.obs }, 2);
     vistos++;
-    const nome = nomeValido(json?.dentista, json?.fonte, urls), campos = { pesquisado_em: Date.now() };
+    const achado = nomeValido(json?.dentista, json?.fonte, urls);
+    const nome = achado && mesmaClinica(l.empresa || l.nome, l.cidade, achado, json.fonte, urls) ? achado : '';
+    const campos = { pesquisado_em: Date.now() };
     console.log(`[pesquisador] ${l.empresa || l.nome} (${l.cidade}): ${nome || 'nome não encontrado'}${nome ? ' · ' + json.fonte : ''}`);
     if (nome) {
       nomes++; campos.nome = nome;
       if (!l.empresa && l.nome) campos.empresa = l.nome;
     }
-    if (json?.fechada === true && urls.has(json.fonte)) { campos.status = 'invalido'; campos.obs = 'parece ter fechado'; }
+    if (json?.fechada === true && urls.has(json.fonte) && mesmaClinica(l.empresa || l.nome, l.cidade, '', json.fonte, urls)) { campos.status = 'invalido'; campos.obs = 'parece ter fechado'; }
     // A Sofia pode ter chamado essa clínica enquanto a pesquisa rodava
     if (db.getLead(l.telefone)?.status === 'novo') db.atualizarLead(l.telefone, campos);
   }

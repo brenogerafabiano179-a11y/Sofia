@@ -165,6 +165,11 @@ async function importarListaAntiga() {
 
 async function iniciar() {
   await importarListaAntiga();
+  // Correção única: este nome veio da página de outra clínica (15/12/2026)
+  if (!db.getEstado('correcao_brdents')) {
+    for (const l of db.todosLeads()) if (l.empresa === 'BRDents' && l.nome === 'Dr. Tiago Pinto') { db.atualizarLead(l.telefone, { nome: '' }); console.log('[leads] nome da BRDents removido'); }
+    db.setEstado('correcao_brdents', '1');
+  }
   pesquisar();
   setInterval(() => pesquisar(), 5 * 60000).unref?.();
   console.log(`[veliora] modelo=${cfg.mockIA ? 'simulado' : cfg.modelo} instância=${cfg.instancia} veliora=${cfg.velioraUrl ? 'sim' : 'não'}`);

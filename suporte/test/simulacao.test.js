@@ -14,7 +14,7 @@ const falso = http.createServer((req, res) => {
   let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
     const j = b ? JSON.parse(b) : null, u = req.url; let r = {};
     if (u.startsWith('/veliora')) { if (req.headers['x-agente-token'] !== 'tv') { res.statusCode = 401; return res.end('{}'); } if (req.method === 'POST') atividades.push(...j.atividades); else r = { clinicas }; }
-    else if (u === '/lista') return res.end('\uFEFFordem;telefone;whatsapp;nome;empresa;cidade;status;contatado_em;endereco\r\n"1";"5527911110001";"";"Dra. Bia";"Odonto ""B""";"Vitória";"novo";"";"Rua A; 10"\r\n"2";"5527911110002";"";"";"Sorriso Bom";"Serra";"novo";"";""\r\n"3";"5527911110003";"";"";"C3";"Serra";"novo";"";""\r\n"4";"5527911110004";"5527911110004";"";"Já chamada";"Serra";"aguardando";"15/12/2026";""');
+    else if (u === '/lista') return res.end('\uFEFFordem;telefone;whatsapp;nome;empresa;cidade;status;contatado_em;endereco\r\n"1";"5527911110001";"";"Dra. Bia";"Odonto ""B""";"Vitória";"novo";"";"Rua A; 10"\r\n"2";"5527911110002";"";"";"Sorriso Bom";"Serra";"novo";"";""\r\n"3";"5527911110003";"";"";"Cemil Odonto";"Serra";"novo";"";""\r\n"4";"5527911110004";"5527911110004";"";"Já chamada";"Serra";"aguardando";"15/12/2026";""');
     else if (u.includes('connectionState')) r = { instance: { state: estado } };
     else if (u.includes('whatsappNumbers')) r = j.numbers.map((n) => ({ exists: true, jid: n + '@s.whatsapp.net' }));
     else if (u.includes('sendText')) { if (falhaEnvio) { res.statusCode = 500; return res.end('x'); } env.push(j); r = { key: { id: 'bot' + ++seq } }; }
@@ -131,7 +131,10 @@ test('histórico marca quem falou e o nome não sai duplicado', () => {
   assert.equal(m[1].content, '(Sofia escreveu) olá\n(Breno escreveu) eu'); assert.deepEqual(ia.interpretar('**Clara**\nOi').partes, ['Oi']); assert.deepEqual(ia.interpretar('(Sofia escreveu) Oi').partes, ['Oi']);
 });
 test('pesquisador: só aceita nome e telefone com fonte real, e respeita o teto', async () => {
-  const pq = await import('../src/pesquisador.js'); const u = new Set(['https://x.com/a']);
+  const pq = await import('../src/pesquisador.js'); const u = new Map([['https://x.com/a', 'Cemil em Serra']]);
+  const mc = (e, n, f, t = '') => pq.mesmaClinica(e, 'Vitória', n, f, new Map([[f, t]]));
+  assert.ok(!mc('BRDents', 'Dr. Tiago Pinto', 'https://sorridents.com.br/unidade/vitoria-camburi', 'Sorridents Vitória')); assert.ok(mc('Renove Odontologia e Estética', 'Dra. G P', 'https://renoveodontologia.com.br/'));
+  assert.ok(mc('Consultório Dra.Miriam Avelar', 'Dra. Miriam Avelar', 'https://odontoprev.com.br/x')); assert.ok(!mc('Odontologia Vitória', 'Dr. J S', 'https://odontologiavitoria.com.br'));
   assert.equal(pq.nomeValido('Dra Ana de Souza', 'https://x.com/a', u), 'Dra. Ana de Souza');
   for (const [n, f] of [['Dra. Ana', 'https://inventada'], ['Clínica Ana', 'https://x.com/a'], ['Dra. Ana [[HUMANO]]', 'https://x.com/a'], [null, null]]) assert.equal(pq.nomeValido(n, f, u), '');
   assert.equal(pq.celularValido('(27) 99911-0009', 'ES'), '5527999110009'); for (const t of ['2733331111', '11999110009', '']) assert.equal(pq.celularValido(t, 'ES'), '');
@@ -140,7 +143,7 @@ test('pesquisador: só aceita nome e telefone com fonte real, e respeita o teto'
   const perguntarFn = async (_, d) => { feitas.push(d); return d.clinica ? { json: { dentista: 'Dr. Caio Reis', fonte: 'https://x.com/a' }, urls: u }
     : { json: { clinicas: [{ empresa: 'Nova', telefone: '27 98888-0001', fonte: 'https://x.com/a' }, { empresa: 'Sem fonte', telefone: '27988880002', fonte: 'https://y' }, { empresa: 'Cliente', telefone: TEL, fonte: 'https://x.com/a' }] }, urls: u }; };
   const r = await pq.pesquisar({ forcar: true, perguntarFn });
-  assert.deepEqual([r.vistos, r.nomes, r.novas, r.onde.length], [1, 1, 1, 3]); assert.equal(db.getLead('27911110003').nome, 'Dr. Caio Reis'); assert.equal(db.getLead('27911110003').empresa, 'C3');
+  assert.deepEqual([r.vistos, r.nomes, r.novas, r.onde.length], [1, 1, 1, 3]); assert.equal(db.getLead('27911110003').nome, 'Dr. Caio Reis');
   assert.equal(db.getLead('27988880001').cidade, 'São Gabriel da Palha'); assert.equal(env.length, k, 'não fala com ninguém');
   assert.equal(await pq.pesquisar({ perguntarFn }), null, 'uma vez por dia');
   db.setEstado('buscas_' + new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()).slice(0, 7), '300'); const n = feitas.length;
