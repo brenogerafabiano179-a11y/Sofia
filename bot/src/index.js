@@ -180,6 +180,8 @@ app.post('/importar', protegido, express.urlencoded({ extended: false, limit: '5
 
 // ---------- partida ----------
 async function iniciar() {
+  // A Sofia agora atende junto com a Clara (branch suporte, pasta suporte/). Aqui só fica o painel antigo, para consulta.
+  if (process.env.ENCERRADA === '1') { console.log('[sdr] serviço encerrado: a Sofia mudou para o Atendimento Veliora'); return; }
   console.log(`[sdr] modelo=${cfg.mockIA ? 'MOCK' : cfg.modelo} instância=${cfg.instancia}`);
   const r = importarCsv();
   if (r.novos) console.log(`[sdr] ${r.novos} leads novos importados do leads.csv`);
