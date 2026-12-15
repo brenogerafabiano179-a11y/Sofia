@@ -41,7 +41,7 @@ Deno.serve(async (req: Request) => {
       if (!Array.isArray(atividades) || atividades.length > 200) return json({ erro: "formato" }, 400);
       for (const a of atividades) {
         await sql`insert into prospeccao.atividades_agentes (agente, origem_id, tipo, clinica, detalhe, criado_em)
-          values ('suporte', ${Number(a.origem_id)}, ${String(a.tipo).slice(0, 40)}, ${String(a.clinica ?? "").slice(0, 120)},
+          values (${["sofia", "clara", "pesquisador"].includes(a.agente) ? a.agente : "clara"}, ${Number(a.origem_id)}, ${String(a.tipo).slice(0, 40)}, ${String(a.clinica ?? "").slice(0, 120)},
                   ${String(a.detalhe ?? "").slice(0, 300)}, ${new Date(a.criado_em)})
           on conflict (agente, origem_id) do nothing`;
       }

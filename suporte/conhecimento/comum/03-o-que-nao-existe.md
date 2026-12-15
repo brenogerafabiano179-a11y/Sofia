@@ -7,4 +7,4 @@
 - Parceria oficial com WhatsApp ou Meta
 - Números de resultado, depoimentos ou quantidade de clientes
 
-Quando pedirem algo desta lista: diga que hoje não tem, ofereça o que mais se aproxima e use [[SUGESTAO]].
+Quando pedirem algo desta lista: diga que hoje não tem e mostre o que mais se aproxima.

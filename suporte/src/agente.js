@@ -2,8 +2,9 @@ import { cfg } from './config.js';
 import * as db from './db.js';
 import * as evo from './evolution.js';
 import { gerarResposta, interpretar } from './ia.js';
-import { podeDisparar, podeResponder } from './horario.js';
-import { etapaAtual, textoDaEtapa } from './acompanhamento.js';
+import { agora, podeDisparar, podeResponder } from './horario.js';
+import { agenteDaEtapa, etapaAtual, textoDaEtapa } from './acompanhamento.js';
+import { textoAbertura } from './prospeccao.js';
 import { sincronizar } from './veliora.js';
 import { notificar } from './aviso.js';
 
@@ -11,7 +12,9 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIN = 60000, HORA = 60 * MIN;
 export const pausado = () => db.getEstado('pausado', '0') === '1';
 export const acompanhando = () => db.getEstado('acompanhar', '0') === '1'; // começa desligado
-const nomeDe = (ct) => db.getClinica(ct.clinica_id)?.nome || ct.nome || 'contato sem cadastro';
+export const prospectando = () => db.getEstado('prospectar', '0') === '1'; // começa desligado
+const nomeDe = (ct) => db.getClinica(ct.clinica_id)?.nome || db.getLead(ct.numero)?.empresa || ct.nome || 'contato sem cadastro';
+const texto1 = (v, padrao) => (typeof v === 'string' ? v : padrao);
 
 let conexao = { estado: 'desconhecido', em: 0 };
 export async function estadoConexao(forcar = false) {
@@ -23,17 +26,18 @@ export async function estadoConexao(forcar = false) {
   return conexao.estado;
 }
 
-async function enviar(numero, texto) {
-  const id = await evo.enviarTexto(numero, texto, Math.min(6000, 1200 + texto.length * 20));
+// O nome de quem fala vai no topo da primeira mensagem de cada resposta
+async function enviar(numero, texto, agente, comNome = true) {
+  const id = await evo.enviarTexto(numero, comNome ? `*${cfg.agentes[agente].nome}*\n${texto}` : texto, Math.min(6000, 1200 + texto.length * 20));
   db.marcarVisto(id);
-  db.addMensagem(numero, 'ia', texto);
+  db.addMensagem(numero, 'ia', texto, agente);
 }
 
 // ---------- responder ----------
 const falhas = new Map(); // numero -> { n, ate }
 async function passarParaHumano(ct, motivo) {
   db.atualizar(ct.numero, { status: 'humano', humano_em: Date.now(), aviso_humano_em: Date.now() });
-  db.registrar('humano', nomeDe(ct), motivo);
+  db.registrar(db.agenteDe(ct), 'humano', nomeDe(ct), motivo);
   await notificar(`🙋 ${nomeDe(ct)} precisa de você`, motivo, { prioridade: 'high', caminho: `/conversa/${ct.numero}` });
 }
 
@@ -46,33 +50,64 @@ async function responder(ct) {
 
   const marca = db.ultimoId(ct.numero);
   const contato = db.garantirContato(ct.numero);
-  let saida;
-  try { saida = await gerarResposta(contato, db.getClinica(contato.clinica_id), db.historico(ct.numero)); }
-  catch (e) {
+  const clinica = db.getClinica(contato.clinica_id), lead = db.getLead(ct.numero), hist = db.historico(ct.numero);
+  let agente = db.agenteDe(contato), r;
+  try {
+    r = interpretar(await gerarResposta(agente, contato, clinica, lead, hist));
+    // Assunto da colega: ela responde na hora, na mesma rodada. No máximo uma passagem por resposta.
+    if (r.etiquetas.VENDAS || r.etiquetas.SUPORTE) {
+      const outra = r.etiquetas.VENDAS ? 'sofia' : 'clara';
+      if (outra !== agente) {
+        agente = outra;
+        r = interpretar(await gerarResposta(agente, contato, clinica, lead, hist));
+      }
+    }
+  } catch (e) {
     const n = (f?.n || 0) + 1;
     falhas.set(ct.numero, { n, ate: Date.now() + Math.min(30, 2 ** n) * MIN });
     console.error(`[ia] erro (${n}):`, e.message);
-    if (n === 3) await notificar('⚠️ Suporte não está conseguindo responder', 'A IA falhou 3 vezes seguidas. Confira a chave e o saldo da Anthropic.', { prioridade: 'high' });
+    if (n === 3) await notificar('⚠️ O atendimento não está conseguindo responder', 'A IA falhou 3 vezes seguidas. Confira a chave e o saldo da Anthropic.', { prioridade: 'high' });
     return;
   }
   falhas.delete(ct.numero);
   // Chegou mensagem nova ou você assumiu enquanto a IA pensava: descarta
   if (db.ultimoId(ct.numero) !== marca || db.getContato(ct.numero).status !== 'ia') return;
 
-  const { partes, etiquetas } = interpretar(saida);
-  if (!partes.length) return passarParaHumano(ct, 'A IA não soube o que responder.');
+  const { partes, etiquetas } = r, nomeAg = cfg.agentes[agente].nome;
+  if (!partes.length) return passarParaHumano(contato, `${nomeAg} não soube o que responder.`);
+  if (agente !== db.agenteDe(contato)) {
+    db.atualizar(ct.numero, { area: agente });
+    contato.area = agente;
+    db.registrar(agente, 'passagem', nomeDe(contato), `${nomeAg} assumiu a conversa`);
+  }
   for (const [i, p] of partes.entries()) {
     if (i) await esperar(1000 + Math.random() * 1200);
     if (db.getContato(ct.numero).status !== 'ia') return;
-    await enviar(ct.numero, p);
+    await enviar(ct.numero, p, agente, i === 0);
   }
-  db.registrar('resposta', nomeDe(contato), 'respondeu uma dúvida no WhatsApp');
+  db.registrar(agente, 'resposta', nomeDe(contato), agente === 'sofia' ? 'respondeu um interessado' : 'respondeu uma dúvida');
+
+  const link = { caminho: `/conversa/${ct.numero}` };
   if (etiquetas.SUGESTAO) {
-    db.registrar('sugestao', nomeDe(contato), etiquetas.SUGESTAO === true ? 'pediu uma função nova' : etiquetas.SUGESTAO);
-    await notificar('💡 Sugestão de cliente', `${nomeDe(contato)}: ${etiquetas.SUGESTAO === true ? 'pediu uma função nova' : etiquetas.SUGESTAO}`, { caminho: `/conversa/${ct.numero}` });
+    db.registrar(agente, 'sugestao', nomeDe(contato), texto1(etiquetas.SUGESTAO, 'pediu uma função nova'));
+    await notificar('💡 Sugestão de cliente', `${nomeDe(contato)}: ${texto1(etiquetas.SUGESTAO, 'pediu uma função nova')}`, link);
   }
-  if (etiquetas.OPTOUT) { db.atualizar(ct.numero, { status: 'optout' }); db.registrar('optout', nomeDe(contato), 'pediu para não receber mensagens'); }
-  else if (etiquetas.HUMANO) await passarParaHumano(contato, etiquetas.HUMANO === true ? 'Pediu atendimento humano.' : etiquetas.HUMANO);
+  if (etiquetas.DUVIDA) await notificar('❓ Pergunta fora do material', `${nomeDe(contato)} perguntou algo que ${nomeAg} não sabe. Veja a conversa.`, link);
+  if (etiquetas.NOME && lead && texto1(etiquetas.NOME, '').length < 60) db.atualizarLead(ct.numero, { nome: texto1(etiquetas.NOME, lead.nome) });
+  if (etiquetas.FECHADO) {
+    if (lead) db.atualizarLead(ct.numero, { status: 'link_enviado' });
+    db.registrar(agente, 'link', nomeDe(contato), 'recebeu o link e vai se cadastrar ou assinar');
+    await notificar('✅ Venda andando', `${nomeDe(contato)} recebeu o link e disse que vai fazer.`, link);
+  }
+  if (etiquetas.PERDIDO) {
+    if (lead) db.atualizarLead(ct.numero, { status: 'perdido', obs: `perdido: ${texto1(etiquetas.PERDIDO, 'sem interesse')}`.slice(0, 160) });
+    db.registrar(agente, 'perdido', nomeDe(contato), texto1(etiquetas.PERDIDO, 'sem interesse'));
+  }
+  if (etiquetas.OPTOUT) {
+    db.atualizar(ct.numero, { status: 'optout' });
+    if (lead) db.atualizarLead(ct.numero, { status: 'optout' });
+    db.registrar(agente, 'optout', nomeDe(contato), 'pediu para não receber mensagens');
+  } else if (etiquetas.HUMANO) await passarParaHumano(contato, texto1(etiquetas.HUMANO, 'Pediu atendimento humano.'));
 }
 
 // ---------- acompanhar o teste ----------
@@ -94,7 +129,7 @@ async function acompanhar() {
     const [r] = await evo.verificarNumeros([tel]);
     if (!r?.exists) {
       db.marcarPasso(c.id, 'parar');
-      db.registrar('sem_whatsapp', c.nome, 'o telefone do cadastro não tem WhatsApp');
+      db.registrar('clara', 'sem_whatsapp', c.nome, 'o telefone do cadastro não tem WhatsApp');
       await notificar('📵 Sem WhatsApp para acompanhar', `${c.nome}: o telefone do cadastro não tem WhatsApp.`);
       continue;
     }
@@ -107,14 +142,36 @@ async function acompanhar() {
     const respondeu = db.historico(numero, 200).some((m) => m.papel === 'cliente');
     if (chamadas.length >= 2 && !respondeu) {
       db.marcarPasso(c.id, 'parar');
-      db.registrar('sem_resposta', c.nome, 'não respondeu a 2 mensagens');
+      db.registrar('clara', 'sem_resposta', c.nome, 'não respondeu a 2 mensagens');
       await notificar('📞 Vale uma ligação sua', `${c.nome} não respondeu a 2 mensagens e o teste está correndo.`, { prioridade: 'high' });
       continue;
     }
     // Marca antes de enviar: se algo falhar no meio, nunca manda em dobro
     if (!db.marcarPasso(c.id, etapa)) continue;
-    await enviar(numero, textoDaEtapa(etapa, c));
-    db.registrar('acompanhamento', c.nome, `mandou a mensagem "${etapa}"`);
+    const agente = agenteDaEtapa(etapa);
+    await enviar(numero, textoDaEtapa(etapa, c), agente);
+    db.atualizar(numero, { area: agente === 'sofia' ? 'sofia' : null }); // quem chamou continua a conversa
+    db.registrar(agente, 'acompanhamento', c.nome, `mandou a mensagem "${etapa}"`);
+    return true;
+  }
+  return false;
+}
+
+// ---------- prospectar (Sofia) ----------
+async function prospectar() {
+  if (db.chamadosNoDia(agora().data) >= cfg.limiteDia) return false;
+  for (let i = 0; i < 5; i++) { // pula número sem WhatsApp sem gastar o intervalo
+    const l = db.proximoLead();
+    if (!l) return false;
+    if (db.clinicaPorTelefone(l.telefone)) { db.atualizarLead(l.telefone, { status: 'cliente' }); continue; }
+    const [r] = await evo.verificarNumeros([l.telefone]);
+    if (!r?.exists) { db.atualizarLead(l.telefone, { status: 'invalido' }); continue; }
+    const numero = String(r.jid || r.number || l.telefone).split('@')[0];
+    const ct = db.garantirContato(numero);
+    if (ct.ultima_msg_em || ct.status !== 'ia') { db.atualizarLead(l.telefone, { status: ct.status === 'optout' ? 'optout' : 'conversando' }); continue; }
+    db.atualizarLead(l.telefone, { status: 'chamado', contatado_em: Date.now(), contatado_dia: agora().data }); // antes de enviar: nunca em dobro
+    await enviar(numero, textoAbertura(l), 'sofia');
+    db.registrar('sofia', 'abordagem', l.empresa || l.nome, `chamou uma clínica de ${l.cidade || 'cidade não informada'}`);
     return true;
   }
   return false;
@@ -125,7 +182,7 @@ let foraDesde = null, ultimoAviso = 0, avisou = false;
 async function vigiar(estado) {
   if (estado === 'open') {
     db.setEstado('ja_conectou', '1');
-    if (avisou) await notificar('✅ Suporte voltou', 'O WhatsApp do suporte reconectou.');
+    if (avisou) await notificar('✅ WhatsApp do Veliora voltou', 'O WhatsApp da Sofia e da Clara reconectou.');
     foraDesde = null; avisou = false;
     return;
   }
@@ -133,7 +190,7 @@ async function vigiar(estado) {
   foraDesde ??= Date.now();
   if (Date.now() - foraDesde < 2 * MIN || Date.now() - ultimoAviso < 2 * HORA) return;
   ultimoAviso = Date.now(); avisou = true;
-  await notificar('⚠️ Suporte desconectou', 'O WhatsApp do suporte está fora do ar. Abra o painel para reconectar.', { prioridade: 'high' });
+  await notificar('⚠️ WhatsApp do Veliora desconectou', 'Sofia e Clara estão fora do ar. Atenda pelo celular e não insista em reconectar.', { prioridade: 'high' });
 }
 
 // ---------- ciclo ----------
@@ -150,9 +207,11 @@ export async function ciclo() {
     if (podeResponder()) for (const ct of db.pendentes(Date.now() - cfg.debounceSeg * 1000)) {
       try { await responder(ct); } catch (e) { console.error('[resposta]', e.message); }
     }
-    if (acompanhando() && podeDisparar() && Date.now() >= Number(db.getEstado('proximo', '0'))) {
+    // Um relógio só para as duas: no máximo uma conversa nova a cada 6 minutos no número. Cliente vem antes.
+    if ((acompanhando() || prospectando()) && podeDisparar() && Date.now() >= Number(db.getEstado('proximo', '0'))) {
       db.setEstado('proximo', Date.now() + (cfg.intervaloMin + Math.random() * cfg.jitterMin) * MIN);
-      if (!(await acompanhar())) db.setEstado('proximo', Date.now() + MIN);
+      const chamou = (acompanhando() && (await acompanhar())) || (prospectando() && (await prospectar()));
+      if (!chamou) db.setEstado('proximo', Date.now() + MIN);
     }
   } catch (e) { console.error('[ciclo]', e.message); }
   finally { rodando = false; }
@@ -196,7 +255,7 @@ function processar(m) {
   if (key.fromMe) {
     // Você respondeu pelo celular: a IA sai dessa conversa. Espera o id do envio da própria IA ser gravado.
     setTimeout(() => {
-      if (db.foiVisto(key.id) || db.textoRecenteDaIa(numero, texto)) return;
+      if (db.foiVisto(key.id) || db.textoRecenteDaIa(numero, texto.replace(/^\*[^*\n]{1,30}\*\n/, ''))) return;
       db.marcarVisto(key.id);
       const ct = db.garantirContato(numero);
       db.addMensagem(numero, 'humano', texto || `[você mandou ${midia}]`);
@@ -208,6 +267,8 @@ function processar(m) {
   const ct = db.garantirContato(numero, m.pushName || '');
   if (!ct.nome && m.pushName) db.atualizar(numero, { nome: m.pushName });
   db.addMensagem(numero, 'cliente', midia && midia !== 'uma figurinha' ? `[a pessoa mandou ${midia}]${texto ? ' ' + texto : ''}` : texto || '[figurinha]');
+  const lead = db.getLead(numero);
+  if (lead && ['novo', 'chamado', 'perdido', 'optout'].includes(lead.status)) db.atualizarLead(numero, { status: 'conversando' });
   if (ct.status === 'optout') db.atualizar(numero, { status: 'ia' }); // ela voltou a chamar por conta própria
   if (ct.status === 'humano') {
     if (Date.now() - (ct.humano_em || 0) > cfg.horasHumano * HORA) db.atualizar(numero, { status: 'ia' });

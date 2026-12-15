@@ -25,11 +25,13 @@ export async function sincronizar() {
       const antes = db.getClinica(c.id);
       const nova = Date.parse(c.criada_em) >= cfg.aPartirDe;
       if (!antes && nova) {
-        db.registrar('cadastro', c.nome, `começou o teste grátis (${c.plano})`);
+        const lead = db.getLead(c.telefone);
+        if (lead) db.atualizarLead(c.telefone, { status: 'cliente' });
+        db.registrar('sofia', 'cadastro', c.nome, `começou o teste grátis (${c.plano})${lead ? ', veio da lista da Sofia' : ''}`);
         await notificar('🎉 Nova clínica no Veliora', `${c.nome} (${c.responsavel || 'sem nome'}) começou o teste grátis no plano ${c.plano}.`, { prioridade: 'high' });
       }
       if (antes && antes.status !== 'active' && c.status === 'active') {
-        db.registrar('assinatura', c.nome, `assinou o plano ${c.plano}`);
+        db.registrar('sofia', 'assinatura', c.nome, `assinou o plano ${c.plano}`);
         await notificar('💰 Nova assinatura', `${c.nome} assinou o plano ${c.plano}!`, { prioridade: 'high' });
       }
     }
@@ -39,7 +41,7 @@ export async function sincronizar() {
     const ats = db.atividadesPendentes();
     if (ats.length) {
       await chamar('POST', { atividades: ats.map((a) => ({
-        origem_id: a.id, tipo: a.tipo, clinica: a.clinica, detalhe: a.detalhe, criado_em: new Date(a.criado_em).toISOString() })) });
+        origem_id: a.id, agente: a.agente || 'clara', tipo: a.tipo, clinica: a.clinica, detalhe: a.detalhe, criado_em: new Date(a.criado_em).toISOString() })) });
       db.atividadeEnviada(ats.map((a) => a.id));
     }
   } catch (e) { console.error('[veliora]', e.message); }

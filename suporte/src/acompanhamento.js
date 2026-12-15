@@ -19,6 +19,9 @@ export function proximaTarefa(c) {
   return null;
 }
 
+// Ajudar a usar é com a Clara; assinar é venda, então é com a Sofia
+export const agenteDaEtapa = (e) => (e === 'ultimo_dia' || e === 'pos_teste' ? 'sofia' : 'clara');
+
 // Em que etapa a clínica está agora (ou null). Cada etapa tem sua janela e é enviada uma vez só.
 export function etapaAtual(c, agora = Date.now()) {
   const criada = Date.parse(c.criada_em), fim = Date.parse(c.teste_ate);
@@ -35,7 +38,7 @@ export function etapaAtual(c, agora = Date.now()) {
 
 export function textoDaEtapa(etapa, c) {
   const nome = primeiroNome(c.responsavel), oi = `${saudacao()}${nome ? ', ' + nome : ''}!`;
-  const eu = `Aqui é a ${cfg.nome}, do suporte do Veliora`;
+  const eu = `Aqui é a ${cfg.agentes[agenteDaEtapa(etapa)].nome}, do ${agenteDaEtapa(etapa) === 'sofia' ? 'comercial' : 'suporte'} do Veliora`;
   const clinica = limpa(c.nome), tarefa = proximaTarefa(c);
   switch (etapa) {
     case 'boas_vindas':

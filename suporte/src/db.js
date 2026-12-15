@@ -26,7 +26,19 @@ CREATE TABLE IF NOT EXISTS atividades (
   id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT, clinica TEXT, detalhe TEXT, criado_em INTEGER, enviada INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS estado (chave TEXT PRIMARY KEY, valor TEXT);
+CREATE TABLE IF NOT EXISTS leads (
+  telefone TEXT PRIMARY KEY, chave TEXT, nome TEXT, empresa TEXT, cidade TEXT, obs TEXT,
+  status TEXT NOT NULL DEFAULT 'novo', -- novo | chamado | conversando | link_enviado | cliente | perdido | optout | invalido
+  ordem INTEGER, contatado_em INTEGER, contatado_dia TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_leads_chave ON leads(chave);
 `);
+const coluna = (tabela, nome, tipo) => {
+  if (!db.prepare(`SELECT 1 FROM pragma_table_info('${tabela}') WHERE name = ?`).get(nome)) db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${nome} ${tipo}`);
+};
+coluna('contatos', 'area', 'TEXT');      // sofia | clara | NULL (decide pelo cadastro)
+coluna('mensagens', 'agente', 'TEXT');
+coluna('atividades', 'agente', 'TEXT');
 
 export function normalizarTelefone(t) {
   let d = String(t || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -45,7 +57,8 @@ export function garantirContato(numero, nome = '') {
   db.prepare('INSERT OR IGNORE INTO contatos (numero, nome, criado_em) VALUES (?, ?, ?)').run(numero, nome, Date.now());
   const c = getContato(numero);
   const clinica = clinicaPorTelefone(numero);
-  if (clinica && c.clinica_id !== clinica.id) { atualizar(numero, { clinica_id: clinica.id }); c.clinica_id = clinica.id; }
+  // Virou cliente: a conversa passa para a Clara
+  if (clinica && c.clinica_id !== clinica.id) { atualizar(numero, { clinica_id: clinica.id, area: null }); c.clinica_id = clinica.id; c.area = null; }
   return c;
 }
 export function atualizar(numero, campos) {
@@ -56,13 +69,14 @@ export const listarConversas = (n = 60) =>
   db.prepare('SELECT * FROM contatos WHERE ultima_msg_em IS NOT NULL ORDER BY ultima_msg_em DESC LIMIT ?').all(n);
 
 // ---------- mensagens ----------
-export function addMensagem(numero, papel, texto) {
+export const agenteDe = (c) => c.area || (c.clinica_id ? 'clara' : 'sofia');
+export function addMensagem(numero, papel, texto, agente = null) {
   const agora = Date.now();
-  db.prepare('INSERT INTO mensagens (numero, papel, texto, criado_em) VALUES (?, ?, ?, ?)').run(numero, papel, texto, agora);
+  db.prepare('INSERT INTO mensagens (numero, papel, texto, criado_em, agente) VALUES (?, ?, ?, ?, ?)').run(numero, papel, texto, agora, agente);
   atualizar(numero, { ultima_msg_em: agora, ultimo_papel: papel });
 }
 export const historico = (numero, n = 40) =>
-  db.prepare('SELECT id, papel, texto, criado_em FROM mensagens WHERE numero = ? ORDER BY id DESC LIMIT ?').all(numero, n).reverse();
+  db.prepare('SELECT id, papel, agente, texto, criado_em FROM mensagens WHERE numero = ? ORDER BY id DESC LIMIT ?').all(numero, n).reverse();
 export const ultimoId = (numero) => db.prepare('SELECT MAX(id) AS id FROM mensagens WHERE numero = ?').get(numero).id;
 export const respostasRecentes = (numero, desde) =>
   db.prepare(`SELECT COUNT(*) AS n FROM mensagens WHERE numero = ? AND papel = 'ia' AND criado_em > ?`).get(numero, desde).n;
@@ -95,11 +109,30 @@ export const marcarPasso = (id, passo) =>
   db.prepare('INSERT OR IGNORE INTO passos VALUES (?, ?, ?)').run(id, passo, Date.now()).changes > 0;
 export const desmarcarPasso = (id, passo) => db.prepare('DELETE FROM passos WHERE clinica_id = ? AND passo = ?').run(id, passo);
 
+// ---------- leads da Sofia ----------
+export function inserirLead(l) {
+  const tel = normalizarTelefone(l.telefone), t = (x) => String(x || '').trim().slice(0, 160);
+  if (tel.length < 12 || tel.length > 15) return false;
+  if (db.prepare('SELECT 1 FROM leads WHERE chave = ?').get(chaveTelefone(tel))) return false;
+  return db.prepare(`INSERT OR IGNORE INTO leads (telefone, chave, nome, empresa, cidade, obs, status, ordem, contatado_em)
+    VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM leads), ?)`)
+    .run(tel, chaveTelefone(tel), t(l.nome), t(l.empresa), t(l.cidade), t(l.obs), l.status || 'novo', l.contatado_em || null).changes > 0;
+}
+export const getLead = (numero) => db.prepare('SELECT * FROM leads WHERE chave = ?').get(chaveTelefone(numero));
+export function atualizarLead(numero, campos) {
+  const k = Object.keys(campos);
+  db.prepare(`UPDATE leads SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE chave = ?`).run(...k.map((x) => campos[x]), chaveTelefone(numero));
+}
+export const proximoLead = () => db.prepare(`SELECT * FROM leads WHERE status = 'novo' ORDER BY ordem LIMIT 1`).get();
+export const chamadosNoDia = (dia) => db.prepare('SELECT COUNT(*) AS n FROM leads WHERE contatado_dia = ?').get(dia).n;
+export const resumoLeads = () => Object.fromEntries(db.prepare('SELECT status, COUNT(*) AS n FROM leads GROUP BY status').all().map((r) => [r.status, r.n]));
+export const todosLeads = () => db.prepare('SELECT * FROM leads ORDER BY ordem').all();
+
 // ---------- registro de atividades ----------
-export function registrar(tipo, clinica, detalhe) {
-  db.prepare('INSERT INTO atividades (tipo, clinica, detalhe, criado_em) VALUES (?, ?, ?, ?)')
-    .run(tipo, String(clinica || '').slice(0, 120), String(detalhe || '').slice(0, 300), Date.now());
-  console.log(`[${tipo}] ${clinica || '-'}: ${detalhe}`);
+export function registrar(agente, tipo, clinica, detalhe) {
+  db.prepare('INSERT INTO atividades (agente, tipo, clinica, detalhe, criado_em) VALUES (?, ?, ?, ?, ?)')
+    .run(agente, tipo, String(clinica || '').slice(0, 120), String(detalhe || '').slice(0, 300), Date.now());
+  console.log(`[${agente}:${tipo}] ${clinica || '-'}: ${detalhe}`);
 }
 export const atividadesPendentes = () => db.prepare('SELECT * FROM atividades WHERE enviada = 0 ORDER BY id LIMIT 100').all();
 export const atividadeEnviada = (ids) => { for (const id of ids) db.prepare('UPDATE atividades SET enviada = 1 WHERE id = ?').run(id); };

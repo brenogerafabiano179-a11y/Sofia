@@ -41,7 +41,7 @@ Abas: Lançamentos, Faturamento por tratamento, Comissões, Despesas recorrentes
 - Configurações → aba Equipe: adicionar funcionário, com senha definida pelo administrador. Não vai convite por e-mail: ele passa o acesso para a pessoa.
 - O interruptor ao lado do nome ativa ou desativa a conta.
 - Funcionário esqueceu a senha: o administrador clica no ícone de chave ("Trocar senha") ao lado do nome.
-- Não existe "esqueci minha senha" por e-mail. Se quem perdeu foi o único administrador, use [[HUMANO]].
+- Não existe "esqueci minha senha" por e-mail. Se quem perdeu foi o único administrador, só o Breno resolve.
 
 ## Dados
 Configurações → aba Segurança: exportar todos os dados da clínica em Excel e ver o registro de ações. Cada clínica só vê os próprios dados.

@@ -12,7 +12,8 @@ export const cfg = {
   anthropicKey: env.ANTHROPIC_API_KEY || '',
   modelo: env.MODELO || 'claude-haiku-5-5',
   mockIA: env.MOCK_IA === '1',
-  nome: env.NOME_AGENTE || 'Clara',
+  // Um número só, duas áreas. O nome aparece no topo de cada resposta.
+  agentes: { sofia: { nome: env.NOME_COMERCIAL || 'Sofia', area: 'Comercial' }, clara: { nome: env.NOME_SUPORTE || 'Clara', area: 'Suporte' } },
   dono: env.DONO || 'Breno',
 
   // Porta de leitura do Veliora (Edge Function). Sem ela, o agente só responde.
@@ -30,13 +31,16 @@ export const cfg = {
   diasResposta: lista(env.DIAS_RESPOSTA, '0,1,2,3,4,5,6'),
   respostaInicio: num(env.RESPOSTA_INICIO, 0),
   respostaFim: num(env.RESPOSTA_FIM, 24),
-  // Chamar o cliente: só em horário comercial
+  // Chamar por conta própria: só em horário comercial
   dias: lista(env.DIAS_UTEIS, '1,2,3,4,5,6'),
-  disparoInicio: num(env.DISPARO_INICIO, 9),
+  disparoInicio: num(env.DISPARO_INICIO, 8),
   disparoFim: num(env.DISPARO_FIM, 18),
-  disparoFimSabado: num(env.DISPARO_FIM_SABADO, 12),
+  disparoFimSabado: num(env.DISPARO_FIM_SABADO, 13),
   intervaloMin: num(env.INTERVALO_MIN, 6),
   jitterMin: num(env.JITTER_MIN, 3),
+  // Prospecção da Sofia: clínicas novas por dia (número recém-conectado começa devagar)
+  limiteDia: num(env.LIMITE_DIA, 20),
+  importarUrl: env.IMPORTAR_URL || '',
   debounceSeg: num(env.DEBOUNCE_SEG, 12),
   tickSeg: num(env.TICK_SEG, 3),
   maxRespostasHora: num(env.MAX_RESPOSTAS_HORA, 25),
