@@ -7,6 +7,7 @@ import { agenteDaEtapa, etapaAtual, textoDaEtapa } from './acompanhamento.js';
 import { textoAbertura } from './prospeccao.js';
 import { sincronizar } from './veliora.js';
 import { notificar } from './aviso.js';
+import { ponteLigada, usaPonte } from './ponte.js';
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIN = 60000, HORA = 60 * MIN;
@@ -190,6 +191,7 @@ async function vigiar(estado) {
   foraDesde ??= Date.now();
   if (Date.now() - foraDesde < 2 * MIN || Date.now() - ultimoAviso < 2 * HORA) return;
   ultimoAviso = Date.now(); avisou = true;
+  if (usaPonte() && !ponteLigada()) return void notificar('🖥️ O PC de casa está fora do ar', 'Sofia e Clara estão sem WhatsApp. Veja se o computador, a máquina Veliora e a internet estão ligados.', { prioridade: 'high' });
   await notificar('⚠️ WhatsApp do Veliora desconectou', 'Sofia e Clara estão fora do ar. Atenda pelo celular e não insista em reconectar.', { prioridade: 'high' });
 }
 

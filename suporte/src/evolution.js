@@ -1,15 +1,20 @@
 import { cfg } from './config.js';
+import { pedir, usaPonte } from './ponte.js';
 
-async function chamar(metodo, caminho, corpo) {
+async function direto(metodo, caminho, corpo) {
   const r = await fetch(cfg.evoUrl + caminho, {
     method: metodo,
     headers: { 'Content-Type': 'application/json', apikey: cfg.evoKey },
     body: corpo ? JSON.stringify(corpo) : undefined,
     signal: AbortSignal.timeout(30000),
   });
-  const texto = await r.text();
+  return { status: r.status, texto: await r.text() };
+}
+async function chamar(metodo, caminho, corpo) {
+  // Depois que o PC de casa é ligado, o WhatsApp passa só por ele
+  const { status, texto } = await (usaPonte() ? pedir : direto)(metodo, caminho, corpo);
   let json; try { json = JSON.parse(texto); } catch { json = texto; }
-  if (!r.ok) throw new Error(`Evolution ${metodo} ${caminho} -> ${r.status}: ${texto.slice(0, 300)}`);
+  if (status < 200 || status > 299) throw new Error(`Evolution ${metodo} ${caminho} -> ${status}: ${texto.slice(0, 300)}`);
   return json;
 }
 

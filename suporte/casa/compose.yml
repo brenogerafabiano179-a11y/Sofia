@@ -1,0 +1,63 @@
+# WhatsApp do Veliora no PC de casa. Nenhuma porta fica aberta: a ponte é quem liga para o servidor.
+name: veliora
+x-log: &log
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+services:
+  evolution:
+    <<: *log
+    image: evoapicloud/evolution-api:v2.3.7
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment:
+      SERVER_TYPE: http
+      SERVER_PORT: "8080"
+      SERVER_URL: http://evolution:8080
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY}
+      LANGUAGE: pt-BR
+      DEL_INSTANCE: "false"
+      CONFIG_SESSION_PHONE_CLIENT: Chrome
+      CONFIG_SESSION_PHONE_NAME: Chrome
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${POSTGRES_SENHA}@postgres:5432/evolution?schema=public
+      DATABASE_CONNECTION_CLIENT_NAME: evolution
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://redis:6379/6
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_REDIS_SAVE_INSTANCES: "false"
+      CACHE_LOCAL_ENABLED: "false"
+      WEBHOOK_GLOBAL_ENABLED: "false"
+      TELEMETRY_ENABLED: "false"
+      TZ: America/Sao_Paulo
+    volumes: ["instancias:/evolution/instances"]
+  postgres:
+    <<: *log
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: evolution, POSTGRES_PASSWORD: "${POSTGRES_SENHA}", POSTGRES_DB: evolution }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U evolution"], interval: 5s, timeout: 5s, retries: 30 }
+    volumes: ["banco:/var/lib/postgresql/data"]
+  redis:
+    <<: *log
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["cache:/data"]
+  ponte:
+    <<: *log
+    image: node:22-alpine
+    restart: unless-stopped
+    command: ["node", "/ponte.mjs"]
+    environment:
+      SERVIDOR: ${SERVIDOR}
+      PONTE_TOKEN: ${PONTE_TOKEN}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}
+    volumes: ["./ponte.mjs:/ponte.mjs:ro"]
+volumes: { instancias: {}, banco: {}, cache: {} }

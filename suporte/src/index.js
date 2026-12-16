@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import http from 'node:http';
 import express from 'express';
 import { cfg } from './config.js';
 import * as db from './db.js';
@@ -6,6 +7,7 @@ import * as evo from './evolution.js';
 import { acompanhando, ciclo, estadoConexao, pausado, prospectando, receberWebhook } from './agente.js';
 import { etapaAtual, proximaTarefa } from './acompanhamento.js';
 import { agora } from './horario.js';
+import { montarPonte, novoCodigo, ponteLigada, usaPonte } from './ponte.js';
 import { lerCsv } from './prospeccao.js';
 import { buscasNoMes, pesquisando, pesquisar, trabalhando } from './pesquisador.js';
 
@@ -21,6 +23,10 @@ app.post('/webhook/:senha', (req, res) => {
   res.sendStatus(200);
   receberWebhook(req.body);
 });
+
+// ---------- PC de casa ----------
+export const servidor = http.createServer(app);
+montarPonte(app, servidor, { aoReceber: receberWebhook, aoLigar: async () => { await prepararEvolution(); await estadoConexao(true); } });
 
 // ---------- acesso: abre uma vez com ?token=..., depois fica no cookie ----------
 const igual = (a, b) => { const h = (x) => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
@@ -54,6 +60,7 @@ app.get('/', async (_, res) => {
   const clinicas = db.todasClinicas().filter((c) => c.status === 'trialing' && Date.parse(c.criada_em) >= cfg.aPartirDe);
   res.send(pagina(`Atendimento Veliora`, `<h1>Atendimento Veliora</h1>
 <div class="c">WhatsApp: ${estado === 'open' ? '<b class="ok">conectado</b>' : `<b class="ruim">${estado === 'erro' ? 'sem resposta da conexão' : 'desconectado'}</b> · <a href="/conectar">conectar agora</a>`}<br>
+Computador de casa: ${ponteLigada() ? '<b class="ok">ligado</b>' : usaPonte() ? '<b class="ruim">fora do ar</b>' : '<b class="ruim">não instalado</b>'} · <a href="/casa">${usaPonte() ? 'ver' : 'instalar'}</a><br>
 Respostas: ${pausado() ? '<b class="ruim">pausadas</b>' : '<b class="ok">ligadas</b>'}<br>
 Dados do Veliora: ${ok ? `lidos em ${data(ok)}` : '<b class="ruim">ainda não lidos</b>'} <small>· agora ${agora().texto}</small><br><br>
 ${pausado() ? botao('/pausado/0', 'Ligar respostas', 'p') : botao('/pausado/1', 'Pausar tudo')}
@@ -120,8 +127,20 @@ app.get('/leads.csv', (_, res) => {
     ...db.todosLeads().map((l) => [l.telefone, l.nome, l.empresa, l.cidade, l.status, l.contatado_em ? data(l.contatado_em) : '', l.obs].map(cel).join(';'))].join('\r\n'));
 });
 
+app.get('/casa', (_, res) => {
+  res.send(pagina('Computador de casa', `<p><a href="/">← voltar</a></p><h1>Computador de casa</h1>
+<div class="c">${ponteLigada() ? '<b class="ok">Ligado</b>' : usaPonte() ? '<b class="ruim">Instalado, mas fora do ar</b>' : 'Ainda não instalado.'}</div>
+<div class="c"><h2>${usaPonte() ? 'Instalar de novo' : 'Instalar'}</h2><p class="m">Um computador por vez. Gerar e usar um código novo desliga o anterior.</p>${botao('/casa/codigo', 'Gerar código', 'p')}</div>`));
+});
+app.post('/casa/codigo', (req, res) => {
+  const c = novoCodigo(), base = cfg.painelUrl || `http://${req.headers.host}`;
+  res.send(pagina('Código', `<p><a href="/casa">← voltar</a></p><h1>Digite no Ubuntu</h1><div class="c"><p class="m">1. Baixa o instalador</p><p style="font:600 17px ui-monospace,monospace;overflow-wrap:anywhere">curl -o i ${esc(base)}/i</p>
+<p class="m">2. Instala. Ele pede a senha do Ubuntu.</p><p style="font:600 17px ui-monospace,monospace">sudo bash i ${c}</p></div><p class="m">O código vale 30 minutos e só funciona uma vez.</p>`));
+});
+
 app.get('/conectar', async (_, res) => {
   if ((await estadoConexao(true)) === 'open') return res.redirect('/');
+  if (!ponteLigada()) return res.send(pagina('Conectar WhatsApp', `<p><a href="/">← voltar</a></p><h1>Ligue primeiro o computador de casa</h1><p>Assim o WhatsApp conecta pela sua internet, e não pelo servidor dos Estados Unidos.</p><a class="b p" href="/casa">Computador de casa</a>`));
   res.send(pagina('Conectar WhatsApp', `<p><a href="/">← voltar</a></p><h1>Conectar o WhatsApp do Veliora</h1><p>Só conecte quando o celular voltar a aceitar aparelhos. Tentar várias vezes pode prolongar a restrição.</p><div class="c"><h2>Com código (mais fácil)</h2>
 <form method="post" action="/codigo"><input name="numero" inputmode="numeric" placeholder="DDD + número" required> <button class="p">Gerar código</button></form>
 <p class="m">A Sofia e a Clara usam o mesmo número.</p></div><div class="c"><h2>Com QR Code</h2><a class="b" href="/qr">Mostrar QR Code</a></div>`));
@@ -163,6 +182,17 @@ async function importarListaAntiga() {
   } catch (e) { console.error('[leads] importação falhou:', e.message); }
 }
 
+async function prepararEvolution() {
+  for (let i = 1; ; i++) {
+    try { await evo.garantirInstancia(usaPonte() ? 'http://ponte:3001/webhook' : `${cfg.webhookUrl}/${senhaWebhook}`); console.log('[veliora] pronto para conectar o WhatsApp'); return; }
+    catch (e) {
+      if (usaPonte() && !ponteLigada()) return; // quando o PC voltar, tenta de novo
+      console.log(`[veliora] Evolution ainda não respondeu (${i}): ${e.message.slice(0, 120)}`);
+      await new Promise((ok) => setTimeout(ok, Math.min(60, 5 * i) * 1000));
+    }
+  }
+}
+
 async function iniciar() {
   await importarListaAntiga();
   // Correção única: este nome veio da página de outra clínica (15/12/2026)
@@ -175,9 +205,6 @@ async function iniciar() {
   console.log(`[veliora] modelo=${cfg.mockIA ? 'simulado' : cfg.modelo} instância=${cfg.instancia} veliora=${cfg.velioraUrl ? 'sim' : 'não'}`);
   const tick = setInterval(ciclo, cfg.tickSeg * 1000);
   tick.unref?.();
-  for (let i = 1; ; i++) {
-    try { await evo.garantirInstancia(`${cfg.webhookUrl}/${senhaWebhook}`); console.log('[veliora] pronto para conectar o WhatsApp'); break; }
-    catch (e) { console.log(`[veliora] Evolution ainda não respondeu (${i}): ${e.message.slice(0, 120)}`); await new Promise((ok) => setTimeout(ok, Math.min(60, 5 * i) * 1000)); }
-  }
+  await prepararEvolution();
 }
-export const servidor = app.listen(cfg.porta, () => { console.log(`[veliora] painel na porta ${cfg.porta}`); iniciar(); });
+servidor.listen(cfg.porta, () => { console.log(`[veliora] painel na porta ${cfg.porta}`); iniciar(); });
