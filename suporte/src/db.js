@@ -40,6 +40,7 @@ coluna('contatos', 'area', 'TEXT');      // sofia | clara | NULL (decide pelo ca
 coluna('mensagens', 'agente', 'TEXT');
 coluna('atividades', 'agente', 'TEXT');
 coluna('leads', 'pesquisado_em', 'INTEGER');
+coluna('contatos', 'followups', 'INTEGER DEFAULT 0');
 
 export function normalizarTelefone(t) {
   let d = String(t || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -74,7 +75,7 @@ export const agenteDe = (c) => c.area || (c.clinica_id ? 'clara' : 'sofia');
 export function addMensagem(numero, papel, texto, agente = null) {
   const agora = Date.now();
   db.prepare('INSERT INTO mensagens (numero, papel, texto, criado_em, agente) VALUES (?, ?, ?, ?, ?)').run(numero, papel, texto, agora, agente);
-  atualizar(numero, { ultima_msg_em: agora, ultimo_papel: papel });
+  atualizar(numero, { ultima_msg_em: agora, ultimo_papel: papel, ...(papel === 'cliente' ? { followups: 0 } : {}) });
 }
 export const historico = (numero, n = 40) =>
   db.prepare('SELECT id, papel, agente, texto, criado_em FROM mensagens WHERE numero = ? ORDER BY id DESC LIMIT ?').all(numero, n).reverse();
@@ -85,6 +86,16 @@ export const textoRecenteDaIa = (numero, texto) =>
   !!db.prepare(`SELECT 1 FROM mensagens WHERE numero = ? AND papel = 'ia' AND texto = ? AND criado_em > ?`).get(numero, texto, Date.now() - 120000);
 export const pendentes = (antesDe) =>
   db.prepare(`SELECT * FROM contatos WHERE ultimo_papel = 'cliente' AND status = 'ia' AND ultima_msg_em <= ? ORDER BY ultima_msg_em LIMIT 10`).all(antesDe);
+export const numerosAtivos = () =>
+  db.prepare('SELECT numero FROM contatos WHERE ultima_msg_em > ? ORDER BY ultima_msg_em DESC LIMIT 400').all(Date.now() - 45 * 86400000).map((r) => r.numero);
+// Na tela o WhatsApp tira os asteriscos e as quebras de linha: compara só as letras
+const letras = (s) => String(s || '').replace(/[*\s\u200b-\u200f\ufeff]/g, '');
+export function jaEscritoPelaIa(numero, texto) {
+  const t = letras(texto);
+  return db.prepare(`SELECT texto FROM mensagens WHERE numero = ? AND papel = 'ia' ORDER BY id DESC LIMIT 15`).all(numero).some((m) => t.endsWith(letras(m.texto)) && t.length - letras(m.texto).length < 30);
+}
+export const paraFollowup = () => db.prepare(`SELECT c.* FROM contatos c WHERE c.status = 'ia' AND c.clinica_id IS NULL AND COALESCE(c.area, 'sofia') = 'sofia'
+  AND c.ultimo_papel IN ('ia', 'espera') AND c.ultima_msg_em < ? ORDER BY c.ultima_msg_em`).all(Date.now() - 86400000);
 export const marcarVisto = (id) =>
   !!id && db.prepare('INSERT OR IGNORE INTO vistos VALUES (?, ?)').run(id, Date.now()).changes > 0;
 export const foiVisto = (id) => !!db.prepare('SELECT 1 FROM vistos WHERE msg_id = ?').get(id);

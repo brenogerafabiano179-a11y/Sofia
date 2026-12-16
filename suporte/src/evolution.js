@@ -1,5 +1,6 @@
 import { cfg } from './config.js';
 import { pedir, usaPonte } from './ponte.js';
+import { enviarPelaExtensao, estadoExtensao, usaExtensao } from './extensao.js';
 
 async function direto(metodo, caminho, corpo) {
   const r = await fetch(cfg.evoUrl + caminho, {
@@ -21,6 +22,7 @@ async function chamar(metodo, caminho, corpo) {
 const inst = () => encodeURIComponent(cfg.instancia);
 
 export async function garantirInstancia(webhookUrl) {
+  if (usaExtensao()) return;
   const lista = await chamar('GET', `/instance/fetchInstances?instanceName=${inst()}`).catch(() => []);
   const existe = Array.isArray(lista) && lista.some((i) => (i.name || i.instance?.instanceName) === cfg.instancia);
   if (!existe) {
@@ -36,6 +38,7 @@ export async function garantirInstancia(webhookUrl) {
 }
 
 export async function estadoConexao() {
+  if (usaExtensao()) return estadoExtensao();
   const r = await chamar('GET', `/instance/connectionState/${inst()}`);
   return r?.instance?.state || r?.state || 'desconhecido';
 }
@@ -51,15 +54,18 @@ export async function reiniciarConexao() {
 }
 
 // Retorna [{ exists, jid, number }]
-export const verificarNumeros = (numeros) => chamar('POST', `/chat/whatsappNumbers/${inst()}`, { numbers: numeros });
+// A extensão só descobre se o número tem WhatsApp quando abre a conversa
+export const verificarNumeros = (numeros) => usaExtensao() ? Promise.resolve(numeros.map((n) => ({ exists: true, jid: `${n}@s.whatsapp.net` }))) : chamar('POST', `/chat/whatsappNumbers/${inst()}`, { numbers: numeros });
 
 // delay = milissegundos mostrando "digitando..." antes de enviar
-export async function enviarTexto(numero, texto, delay = 2000) {
+export async function enviarTexto(numero, texto, delay = 2000, novo = false) {
+  if (usaExtensao()) return (await enviarPelaExtensao(numero, texto, novo)).id;
   const r = await chamar('POST', `/message/sendText/${inst()}`, { number: numero, text: texto, delay });
   return r?.key?.id || null;
 }
 
 export async function marcarComoLida(remoteJid, id) {
+  if (usaExtensao()) return;
   await chamar('POST', `/chat/markMessageAsRead/${inst()}`, {
     readMessages: [{ remoteJid, fromMe: false, id }],
   }).catch(() => {});

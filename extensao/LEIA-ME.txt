@@ -1,0 +1,11 @@
+SOFIA NO WHATSAPP WEB
+
+Instalar
+1. Extraia esta pasta em um lugar fixo do PC (se apagar a pasta, a extensão some).
+2. No Chrome, abra chrome://extensions e ligue o "Modo do desenvolvedor" (canto de cima, à direita).
+3. Clique em "Carregar sem compactação" e escolha a pasta sofia-whatsapp.
+4. Abra web.whatsapp.com. O painel da Sofia aparece à direita.
+5. No painel do servidor, abra "extensão do Chrome", clique em "Gerar código" e digite os 8 números.
+6. Clique em "Ligar".
+
+Parar: botão "Pausar". Remover: chrome://extensions, "Remover".

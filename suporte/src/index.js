@@ -7,7 +7,8 @@ import * as evo from './evolution.js';
 import { acompanhando, ciclo, estadoConexao, pausado, prospectando, receberWebhook } from './agente.js';
 import { etapaAtual, proximaTarefa } from './acompanhamento.js';
 import { agora } from './horario.js';
-import { montarPonte, novoCodigo, ponteLigada, usaPonte } from './ponte.js';
+import { conferirCodigo, montarPonte, novoCodigo, ponteLigada, usaPonte } from './ponte.js';
+import { estadoExtensao, montarExtensao, parearExtensao, usaExtensao } from './extensao.js';
 import { lerCsv } from './prospeccao.js';
 import { buscasNoMes, pesquisando, pesquisar, trabalhando } from './pesquisador.js';
 
@@ -27,6 +28,14 @@ app.post('/webhook/:senha', (req, res) => {
 // ---------- PC de casa ----------
 export const servidor = http.createServer(app);
 montarPonte(app, servidor, { aoReceber: receberWebhook, aoLigar: async () => { await prepararEvolution(); await estadoConexao(true); } });
+
+// ---------- extensão do Chrome ----------
+montarExtensao(app, { aoReceber: receberWebhook });
+app.post('/ext/parear', (req, res) => {
+  if (!conferirCodigo(String(req.body?.codigo || '').replace(/\D/g, ''), 'ext')) return res.sendStatus(403);
+  console.log('[extensao] autorizada');
+  res.json({ token: parearExtensao() });
+});
 
 // ---------- acesso: abre uma vez com ?token=..., depois fica no cookie ----------
 const igual = (a, b) => { const h = (x) => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
@@ -60,7 +69,7 @@ app.get('/', async (_, res) => {
   const clinicas = db.todasClinicas().filter((c) => c.status === 'trialing' && Date.parse(c.criada_em) >= cfg.aPartirDe);
   res.send(pagina(`Atendimento Veliora`, `<h1>Atendimento Veliora</h1>
 <div class="c">WhatsApp: ${estado === 'open' ? '<b class="ok">conectado</b>' : `<b class="ruim">${estado === 'erro' ? 'sem resposta da conexão' : 'desconectado'}</b> · <a href="/conectar">conectar agora</a>`}<br>
-Computador de casa: ${ponteLigada() ? '<b class="ok">ligado</b>' : usaPonte() ? '<b class="ruim">fora do ar</b>' : '<b class="ruim">não instalado</b>'} · <a href="/casa">${usaPonte() ? 'ver' : 'instalar'}</a><br>
+${usaExtensao() ? 'Conexão pela <a href="/extensao">extensão do Chrome</a>' : `Computador de casa: ${ponteLigada() ? '<b class="ok">ligado</b>' : usaPonte() ? '<b class="ruim">fora do ar</b>' : '<b class="ruim">não instalado</b>'} · <a href="/casa">${usaPonte() ? 'ver' : 'instalar'}</a>`}<br>
 Respostas: ${pausado() ? '<b class="ruim">pausadas</b>' : '<b class="ok">ligadas</b>'}<br>
 Dados do Veliora: ${ok ? `lidos em ${data(ok)}` : '<b class="ruim">ainda não lidos</b>'} <small>· agora ${agora().texto}</small><br><br>
 ${pausado() ? botao('/pausado/0', 'Ligar respostas', 'p') : botao('/pausado/1', 'Pausar tudo')}
@@ -138,7 +147,13 @@ app.post('/casa/codigo', (req, res) => {
 <p class="m">2. Instala. Ele pede a senha do Ubuntu.</p><p style="font:600 17px ui-monospace,monospace">sudo bash i ${c}</p></div><p class="m">O código vale 30 minutos e só funciona uma vez.</p>`));
 });
 
+app.get('/extensao', (_, res) => res.send(pagina('Extensão do Chrome', `<p><a href="/">← voltar</a></p><h1>Extensão do Chrome</h1>
+<div class="c">${estadoExtensao() === 'open' ? '<b class="ok">Ligada</b> no seu WhatsApp Web' : '<b class="ruim">Sem sinal.</b> Abra o WhatsApp Web no Chrome com a extensão instalada.'}</div>
+<div class="c"><p class="m">Gerar e usar um código novo desliga a extensão anterior.</p>${botao('/extensao/codigo', 'Gerar código', 'p')}</div>`)));
+app.post('/extensao/codigo', (_, res) => res.send(pagina('Código', `<p><a href="/extensao">← voltar</a></p><h1>Digite no painel da extensão</h1><p style="font-size:40px;letter-spacing:6px;font-weight:700">${novoCodigo('ext')}</p><p class="m">Vale 30 minutos e só funciona uma vez.</p>`)));
+
 app.get('/conectar', async (_, res) => {
+  if (usaExtensao()) return res.redirect('/extensao');
   if ((await estadoConexao(true)) === 'open') return res.redirect('/');
   if (cfg.rota === 'casa' && !ponteLigada()) return res.send(pagina('Conectar WhatsApp', `<p><a href="/">← voltar</a></p><h1>Ligue primeiro o computador de casa</h1><p>Assim o WhatsApp conecta pela sua internet, e não pelo servidor dos Estados Unidos.</p><a class="b p" href="/casa">Computador de casa</a>`));
   res.send(pagina('Conectar WhatsApp', `<p><a href="/">← voltar</a></p><h1>Conectar o WhatsApp do Veliora</h1><p>Só conecte quando o celular voltar a aceitar aparelhos. Tentar várias vezes pode prolongar a restrição.</p><div class="c"><h2>Com código (mais fácil)</h2>

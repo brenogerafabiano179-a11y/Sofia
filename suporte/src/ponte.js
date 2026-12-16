@@ -24,15 +24,19 @@ export function pedir(metodo, caminho, corpo) {
 
 // ---------- código de uso único para instalar ----------
 let codigo = null; // { hash, ate, tentativas }
-export function novoCodigo() {
+export function novoCodigo(tipo = 'pc') {
   const c = String(crypto.randomInt(0, 1e8)).padStart(8, '0');
-  codigo = { hash: sha(c), ate: Date.now() + 30 * 60000, tentativas: 0 };
+  codigo = { tipo, hash: sha(c), ate: Date.now() + 30 * 60000, tentativas: 0 };
   return c;
 }
-export function parear(c) {
-  if (!codigo || Date.now() > codigo.ate || ++codigo.tentativas > 5) { codigo = null; return null; }
-  if (!igual(sha(String(c || '')), codigo.hash)) return null;
+export function conferirCodigo(c, tipo) {
+  if (!codigo || codigo.tipo !== tipo || Date.now() > codigo.ate || ++codigo.tentativas > 5) { codigo = null; return false; }
+  if (!igual(sha(String(c || '')), codigo.hash)) return false;
   codigo = null;
+  return true;
+}
+export function parear(c) {
+  if (!conferirCodigo(c, 'pc')) return null;
   const token = crypto.randomBytes(32).toString('hex');
   db.setEstado('ponte_hash', sha(token).toString('hex'));
   atual?.close(); // um computador por vez

@@ -38,7 +38,7 @@ export const cfg = {
   disparoFimSabado: num(env.DISPARO_FIM_SABADO, 13),
   intervaloMin: num(env.INTERVALO_MIN, 6),
   jitterMin: num(env.JITTER_MIN, 3),
-  // Por onde o WhatsApp conecta: 'casa' (PC do Breno) ou 'railway'
+  // Por onde o WhatsApp conecta: 'casa' (PC do Breno), 'railway' ou 'extensao' (Chrome)
   rota: env.ROTA || 'casa',
   // Liga a prospecção sozinha só neste dia (AAAA-MM-DD)
   prospectarDia: env.PROSPECTAR_DIA || '',
@@ -48,6 +48,7 @@ export const cfg = {
   preparar: num(env.PREPARAR, 20),
   filaMinima: num(env.FILA_MINIMA, 200),
   limiteBuscasMes: num(env.LIMITE_BUSCAS_MES, 300),
+  limiteFollowup: num(env.LIMITE_FOLLOWUP, 10),
   importarUrl: env.IMPORTAR_URL || '',
   debounceSeg: num(env.DEBOUNCE_SEG, 12),
   tickSeg: num(env.TICK_SEG, 3),
