@@ -3,10 +3,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { WebSocketServer } from 'ws';
 import * as db from './db.js';
+import { cfg } from './config.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const igual = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
-export const usaPonte = () => !!db.getEstado('ponte_hash');
+export const usaPonte = () => cfg.rota === 'casa' && !!db.getEstado('ponte_hash');
 let atual = null;
 export const ponteLigada = () => atual?.readyState === 1;
 const esperando = new Map();

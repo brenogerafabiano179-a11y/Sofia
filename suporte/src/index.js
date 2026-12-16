@@ -140,7 +140,7 @@ app.post('/casa/codigo', (req, res) => {
 
 app.get('/conectar', async (_, res) => {
   if ((await estadoConexao(true)) === 'open') return res.redirect('/');
-  if (!ponteLigada()) return res.send(pagina('Conectar WhatsApp', `<p><a href="/">← voltar</a></p><h1>Ligue primeiro o computador de casa</h1><p>Assim o WhatsApp conecta pela sua internet, e não pelo servidor dos Estados Unidos.</p><a class="b p" href="/casa">Computador de casa</a>`));
+  if (cfg.rota === 'casa' && !ponteLigada()) return res.send(pagina('Conectar WhatsApp', `<p><a href="/">← voltar</a></p><h1>Ligue primeiro o computador de casa</h1><p>Assim o WhatsApp conecta pela sua internet, e não pelo servidor dos Estados Unidos.</p><a class="b p" href="/casa">Computador de casa</a>`));
   res.send(pagina('Conectar WhatsApp', `<p><a href="/">← voltar</a></p><h1>Conectar o WhatsApp do Veliora</h1><p>Só conecte quando o celular voltar a aceitar aparelhos. Tentar várias vezes pode prolongar a restrição.</p><div class="c"><h2>Com código (mais fácil)</h2>
 <form method="post" action="/codigo"><input name="numero" inputmode="numeric" placeholder="DDD + número" required> <button class="p">Gerar código</button></form>
 <p class="m">A Sofia e a Clara usam o mesmo número.</p></div><div class="c"><h2>Com QR Code</h2><a class="b" href="/qr">Mostrar QR Code</a></div>`));
@@ -199,6 +199,10 @@ async function iniciar() {
   if (!db.getEstado('correcao_brdents')) {
     for (const l of db.todosLeads()) if (l.empresa === 'BRDents' && l.nome === 'Dr. Tiago Pinto') { db.atualizarLead(l.telefone, { nome: '' }); console.log('[leads] nome da BRDents removido'); }
     db.setEstado('correcao_brdents', '1');
+  }
+  if (cfg.prospectarDia && cfg.prospectarDia === agora().data && db.getEstado('auto_dia') !== cfg.prospectarDia) {
+    db.setEstado('auto_dia', cfg.prospectarDia); db.setEstado('prospectar', '1');
+    console.log('[veliora] prospecção ligada só para hoje');
   }
   pesquisar();
   setInterval(() => pesquisar(), 5 * 60000).unref?.();

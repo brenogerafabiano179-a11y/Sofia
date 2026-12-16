@@ -128,6 +128,13 @@ export const proximoLead = () => db.prepare(`SELECT * FROM leads WHERE status = 
 // Só entre os próximos da fila: não gasta pesquisa com quem vai demorar para ser chamado
 export const leadsParaPesquisar = (n) => db.prepare(`SELECT * FROM leads WHERE status = 'novo' ORDER BY ordem LIMIT ?`).all(n).filter((l) => !l.pesquisado_em);
 export const chamadosNoDia = (dia) => db.prepare('SELECT COUNT(*) AS n FROM leads WHERE contatado_dia = ?').get(dia).n;
+// Clínicas que o Breno já abordou por outro número: a Sofia não chama de novo
+export function pularJaChamados(telefones) {
+  const q = db.prepare(`UPDATE leads SET status = 'chamado', obs = 'já abordada por outro número' WHERE chave = ? AND status = 'novo'`);
+  let n = 0;
+  for (const t of telefones) n += Number(q.run(chaveTelefone(t)).changes);
+  return n;
+}
 export const resumoLeads = () => Object.fromEntries(db.prepare('SELECT status, COUNT(*) AS n FROM leads GROUP BY status').all().map((r) => [r.status, r.n]));
 export const todosLeads = () => db.prepare('SELECT * FROM leads ORDER BY ordem').all();
 

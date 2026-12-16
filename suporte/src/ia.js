@@ -73,6 +73,7 @@ ETIQUETAS (no FINAL, cada uma sozinha na sua linha, só quando se aplicar)
 [[PERDIDO]] motivo curto -> deixou claro que não tem interesse, mesmo depois de você entender o motivo
 [[NOME]] Dra. Fulana     -> você descobriu nesta mensagem o nome do(a) dentista responsável
 [[DUVIDA]] a pergunta    -> o material não responde. Diga que vai confirmar com o time e continue a conversa.
+[[ESPERAR]]              -> só veio mensagem automática e você já se apresentou: escreva SÓ a etiqueta
 [[OPTOUT]]               -> pediu para não receber mais mensagens. Agradeça em uma frase.
 
 =========== MATERIAL ===========
@@ -125,6 +126,7 @@ function simulada(agente, hist) {
     return `Clara\nEntendi: ${t.slice(0, 40)}\n---\nAbra o menu Tratamentos.`;
   }
   if (/não consigo|problema/i.test(t)) return '[[SUPORTE]]';
+  if (/robô/i.test(t)) return '[[ESPERAR]]';
   if (/parar/i.test(t)) return 'Certo, obrigada!\n[[OPTOUT]]';
   if (/vou me cadastrar/i.test(t)) return 'Perfeito!\n[[FECHADO]]';
   return 'Vou te mandar o link pra você testar 7 dias grátis: getveliora.tech';
@@ -155,7 +157,7 @@ export async function gerarResposta(agente, contato, clinica, lead, hist) {
 const CABECALHO = new RegExp(`^(?:\\(?(?:${S}|${C}|${cfg.dono}) escreveu\\)\\s*|\\*?(?:${S}|${C})\\*?\\s*:?\\s*\\n+)`, 'i');
 export function interpretar(saida) {
   const etiquetas = {};
-  const texto = saida.replace(/\[\[(HUMANO|SUGESTAO|OPTOUT|VENDAS|SUPORTE|FECHADO|PERDIDO|NOME|DUVIDA)\]\]([^\n]*)/g, (_, t, m) => { etiquetas[t] = m.trim() || true; return ''; })
+  const texto = saida.replace(/\[\[(HUMANO|SUGESTAO|OPTOUT|VENDAS|SUPORTE|FECHADO|PERDIDO|NOME|DUVIDA|ESPERAR)\]\]([^\n]*)/g, (_, t, m) => { etiquetas[t] = m.trim() || true; return ''; })
     .replace(/\[\[[^\]]*\]\]/g, '').replace(/\*\*/g, '').trim();
   const partes = texto.split(/(?:^|\n)\s*-{3,}\s*(?:\n|$)/).map((p) => p.trim().replace(CABECALHO, '').trim()).filter(Boolean).slice(0, 3);
   return { partes, etiquetas };

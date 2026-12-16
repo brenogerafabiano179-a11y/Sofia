@@ -34,7 +34,8 @@ Deno.serve(async (req: Request) => {
         where c.deleted_at is null
           and not exists (select 1 from public.users u where u.clinic_id = c.id and u.is_platform_staff)
         order by c.created_at desc limit 2000`;
-      return json({ clinicas });
+      const ja = await sql`select telefone from prospeccao.leads where pais = 'BR' and telefone is not null and (status <> 'novo' or primeiro_contato_em is not null) limit 5000`;
+      return json({ clinicas, ja_chamados: ja.map((x) => x.telefone) });
     }
     if (req.method === "POST") {
       const { atividades } = await req.json();

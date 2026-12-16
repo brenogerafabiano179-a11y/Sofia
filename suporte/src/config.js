@@ -38,6 +38,10 @@ export const cfg = {
   disparoFimSabado: num(env.DISPARO_FIM_SABADO, 13),
   intervaloMin: num(env.INTERVALO_MIN, 6),
   jitterMin: num(env.JITTER_MIN, 3),
+  // Por onde o WhatsApp conecta: 'casa' (PC do Breno) ou 'railway'
+  rota: env.ROTA || 'casa',
+  // Liga a prospecção sozinha só neste dia (AAAA-MM-DD)
+  prospectarDia: env.PROSPECTAR_DIA || '',
   // Prospecção da Sofia: clínicas novas por dia (número recém-conectado começa devagar)
   limiteDia: num(env.LIMITE_DIA, 20),
   // Pesquisador: quantos leads à frente deixa prontos, quando buscar mais e o teto de gasto (US$ 10 a cada mil buscas)
@@ -48,6 +52,7 @@ export const cfg = {
   debounceSeg: num(env.DEBOUNCE_SEG, 12),
   tickSeg: num(env.TICK_SEG, 3),
   maxRespostasHora: num(env.MAX_RESPOSTAS_HORA, 25),
+  esperaConexaoMin: num(env.ESPERA_CONEXAO_MIN, 10),
   horasHumano: num(env.HORAS_HUMANO, 12),
 
   pastaDados: env.PASTA_DADOS || '/app/dados',

@@ -20,7 +20,10 @@ export async function sincronizar() {
   ocupado = true;
   ultimaLeitura = Date.now();
   try {
-    const { clinicas } = await chamar('GET');
+    const { clinicas, ja_chamados: jaChamados } = await chamar('GET');
+    const pulados = db.pularJaChamados(jaChamados || []);
+    if (pulados) console.log(`[leads] ${pulados} já abordados por outro número saíram da fila`);
+    db.setEstado('cruzou_em', Date.now());
     for (const c of clinicas) {
       const antes = db.getClinica(c.id);
       const nova = Date.parse(c.criada_em) >= cfg.aPartirDe;

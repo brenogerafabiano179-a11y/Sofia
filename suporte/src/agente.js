@@ -75,6 +75,7 @@ async function responder(ct) {
   if (db.ultimoId(ct.numero) !== marca || db.getContato(ct.numero).status !== 'ia') return;
 
   const { partes, etiquetas } = r, nomeAg = cfg.agentes[agente].nome;
+  if (etiquetas.ESPERAR) return void db.atualizar(ct.numero, { ultimo_papel: 'espera' }); // aguarda uma pessoa responder
   if (!partes.length) return passarParaHumano(contato, `${nomeAg} não soube o que responder.`);
   if (agente !== db.agenteDe(contato)) {
     db.atualizar(ct.numero, { area: agente });
@@ -161,6 +162,8 @@ async function acompanhar() {
 // ---------- prospectar (Sofia) ----------
 async function prospectar() {
   if (db.chamadosNoDia(agora().data) >= cfg.limiteDia) return false;
+  // Sem conferir a lista do Veliora há pouco tempo, não arrisca chamar quem já foi abordado
+  if (cfg.velioraUrl && Date.now() - Number(db.getEstado('cruzou_em', 0)) > 15 * MIN) return false;
   for (let i = 0; i < 5; i++) { // pula número sem WhatsApp sem gastar o intervalo
     const l = db.proximoLead();
     if (!l) return false;
@@ -179,16 +182,20 @@ async function prospectar() {
 }
 
 // ---------- vigia da conexão ----------
-let foraDesde = null, ultimoAviso = 0, avisou = false;
+let foraDesde = null, ultimoAviso = 0, avisou = false, conectado = false;
 async function vigiar(estado) {
   if (estado === 'open') {
     db.setEstado('ja_conectou', '1');
+    // Acabou de conectar: espera 10 minutos antes de chamar alguém (dá tempo de testar)
+    if (!conectado) { conectado = true; db.setEstado('proximo', Math.max(Number(db.getEstado('proximo', 0)), Date.now() + cfg.esperaConexaoMin * MIN)); console.log('[conexao] WhatsApp conectado'); }
     if (avisou) await notificar('✅ WhatsApp do Veliora voltou', 'O WhatsApp da Sofia e da Clara reconectou.');
     foraDesde = null; avisou = false;
     return;
   }
   if (db.getEstado('ja_conectou') !== '1') return; // ainda não foi conectado pela primeira vez
   foraDesde ??= Date.now();
+  // Caiu durante a prospecção: desliga, para não insistir quando voltar
+  if (conectado) { conectado = false; console.log('[conexao] WhatsApp caiu:', estado); if (prospectando()) { db.setEstado('prospectar', '0'); db.registrar('sofia', 'parada', 'Prospecção', 'desligada porque o WhatsApp desconectou'); } }
   if (Date.now() - foraDesde < 2 * MIN || Date.now() - ultimoAviso < 2 * HORA) return;
   ultimoAviso = Date.now(); avisou = true;
   if (usaPonte() && !ponteLigada()) return void notificar('🖥️ O PC de casa está fora do ar', 'Sofia e Clara estão sem WhatsApp. Veja se o computador, a máquina Veliora e a internet estão ligados.', { prioridade: 'high' });
@@ -202,6 +209,8 @@ export async function ciclo() {
   rodando = true;
   try {
     await sincronizar();
+    const dia = db.getEstado('auto_dia'); // prospecção de um dia só: desliga no dia seguinte
+    if (dia && dia < agora().data) { db.setEstado('prospectar', '0'); db.setEstado('auto_dia', ''); }
     if (pausado()) return;
     const estado = await estadoConexao();
     await vigiar(estado);
