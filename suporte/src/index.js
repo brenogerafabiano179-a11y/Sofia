@@ -219,6 +219,10 @@ async function iniciar() {
     db.setEstado('auto_dia', cfg.prospectarDia); db.setEstado('prospectar', '1');
     console.log('[veliora] prospecção ligada só para hoje');
   }
+  if (!db.getEstado('cidades_misturadas') && db.resumoLeads().novo) {
+    console.log(`[leads] fila alternando cidades: ${JSON.stringify(db.misturarCidades())}`);
+    db.setEstado('cidades_misturadas', String(Date.now()));
+  }
   pesquisar();
   setInterval(() => pesquisar(), 5 * 60000).unref?.();
   console.log(`[veliora] modelo=${cfg.mockIA ? 'simulado' : cfg.modelo} instância=${cfg.instancia} veliora=${cfg.velioraUrl ? 'sim' : 'não'}`);

@@ -135,6 +135,18 @@ export function atualizarLead(numero, campos) {
   const k = Object.keys(campos);
   db.prepare(`UPDATE leads SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE chave = ?`).run(...k.map((x) => campos[x]), chaveTelefone(numero));
 }
+// Alterna as cidades na fila (uma de cada por vez), mantendo a ordem dentro da cidade. Só mexe em quem ainda não foi chamado.
+export function misturarCidades() {
+  const novos = db.prepare(`SELECT telefone, cidade, ordem FROM leads WHERE status = 'novo' ORDER BY ordem`).all();
+  const porCidade = new Map();
+  for (const l of novos) { const c = l.cidade || 'sem cidade'; if (!porCidade.has(c)) porCidade.set(c, []); porCidade.get(c).push(l.telefone); }
+  const grupos = [...porCidade.values()], vagas = novos.map((l) => l.ordem), fila = [];
+  for (let i = 0; fila.length < novos.length; i++) for (const g of grupos) if (g[i]) fila.push(g[i]);
+  const up = db.prepare('UPDATE leads SET ordem = ? WHERE telefone = ?');
+  db.exec('BEGIN');
+  try { fila.forEach((t, i) => up.run(vagas[i], t)); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return Object.fromEntries([...porCidade].map(([c, g]) => [c, g.length]));
+}
 export const proximoLead = () => db.prepare(`SELECT * FROM leads WHERE status = 'novo' ORDER BY ordem LIMIT 1`).get();
 // Só entre os próximos da fila: não gasta pesquisa com quem vai demorar para ser chamado
 export const leadsParaPesquisar = (n) => db.prepare(`SELECT * FROM leads WHERE status = 'novo' ORDER BY ordem LIMIT ?`).all(n).filter((l) => !l.pesquisado_em);

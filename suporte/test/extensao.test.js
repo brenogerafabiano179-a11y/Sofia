@@ -46,3 +46,11 @@ test('mensagem nova na hora de responder: não manda a resposta velha', async ()
   db.setEstado('prospectar', '0'); const t = await rodar(() => ({ ok: false, erro: 'tem_novidade' })); assert.ok(t); const n = db.historico('5527911110001').length;
   const u = await rodar(() => ({ ok: true })); assert.equal(u, null); assert.equal(db.historico('5527911110001').length, n);
 });
+test('fila alterna as cidades sem perder nem mexer em quem já foi chamado', () => {
+  const antes = db.todosLeads().filter((l) => l.status !== 'novo').map((l) => [l.telefone, l.ordem, l.status]);
+  for (const [i, c] of ['Vitória', 'Vitória', 'Vitória', 'Colatina', 'Colatina', 'Linhares'].entries()) db.inserirLead({ telefone: '2792222000' + i, empresa: 'X' + i, cidade: c });
+  const t = db.todosLeads().length; db.misturarCidades();
+  assert.equal(db.todosLeads().length, t);
+  assert.deepEqual(db.todosLeads().filter((l) => l.telefone.includes('92222000')).map((l) => l.cidade), ['Vitória', 'Colatina', 'Linhares', 'Vitória', 'Colatina', 'Vitória']);
+  assert.deepEqual(db.todosLeads().filter((l) => l.status !== 'novo').map((l) => [l.telefone, l.ordem, l.status]), antes);
+});
